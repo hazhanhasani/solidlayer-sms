@@ -4,11 +4,12 @@ const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&
 const get=async(e,k)=> (await e.DB.prepare("SELECT value FROM sms_settings WHERE key=?").bind(k).first())?.value;
 const put=(e,k,v)=>e.DB.prepare("INSERT INTO sms_settings VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(k,v).run();
 function phone(s){s=String(s??"").replace(/[۰-۹]/g,c=>"۰۱۲۳۴۵۶۷۸۹".indexOf(c)).replace(/[\s-]/g,"").replace(/^(\+98|0098|98)/,"0");return /^09\d{9}$/.test(s)?s:null}
-async function send(e,mobile,message){const r=await fetch("https://api.sms.ir/v1/send/bulk",{method:"POST",headers:{"X-API-KEY":e.SMS_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({lineNumber:Number(e.SMS_LINE_NUMBER),messageText:message,mobiles:[mobile]})});const j=await r.json();if(!r.ok||j.status!==1)throw Error("SMS provider rejected request");}
+async function send(e,mobile,message){const r=await fetch("https://api.sms.ir/v1/send/bulk",{method:"POST",signal:AbortSignal.timeout(10000),headers:{"X-API-KEY":e.SMS_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({lineNumber:Number(String(e.SMS_LINE_NUMBER).trim().replace(/^\+98/,"")),messageText:message,mobiles:[mobile]})});const j=await r.json();if(!r.ok||j.status!==1)throw Error("SMS.ir HTTP "+r.status+" status "+String(j.status));}
 async function sync(e){
 if(!e.SOLIDLAYER_API_KEY)return;
 const now=Date.now(), lock=await e.DB.prepare("INSERT INTO sms_settings VALUES ('lock',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE CAST(sms_settings.value AS INTEGER) < ?").bind(String(now),now-240000).run();if(!lock.meta.changes)return;
 try{
+await e.DB.prepare("UPDATE sms_events SET state=\'uncertain\' WHERE state=\'sending\' AND created < ?").bind(now-240000).run();
 const initial=!(await get(e,"initialized"));const enabled=(await get(e,"enabled"))==="1"&&e.SMS_API_KEY&&e.SMS_LINE_NUMBER;
 for(let page=1;page<=100;page++){
 const r=await fetch("https://app.solidlayerco.com/api/subscriptions?page="+page+"&limit=100&sort_by=id&sort_dir=asc",{headers:{"X-API-Key":e.SOLIDLAYER_API_KEY}});if(!r.ok)throw Error("SolidLayer HTTP "+r.status);
@@ -22,7 +23,7 @@ const low=x=>x.limit>0&&x.usage>=x.limit*.9&&x.usage<x.limit;
 const events=[];
 if(!a&&!initial)events.push("welcome");
 if(a){if(!a.activated&&s.activated)events.push("activated");if(!a.expired&&s.expired)events.push("expired");if(!a.limited&&s.limited)events.push("limited");if(!low(a)&&low(s))events.push("low");if(a.enabled&&!s.enabled)events.push("disabled");if(s.limit>a.limit||Number(s.expiry)>Number(a.expiry))events.push("renewed");}
-for(const kind of events){const key=id+":"+kind+":"+JSON.stringify(s);const mobile=phone(u.phone);const state=enabled&&mobile?"sending":"skipped";const ins=await e.DB.prepare("INSERT OR IGNORE INTO sms_events VALUES (?,?,?,?)").bind(key,kind,state,now).run();if(ins.meta.changes&&state==="sending"){let result="accepted";try{await send(e,mobile,(await get(e,"template:"+kind))||templates[kind]);}catch{result="uncertain";}await e.DB.prepare("UPDATE sms_events SET state=? WHERE id=?").bind(result,key).run();}}
+for(const kind of events){const key=id+":"+kind+":"+JSON.stringify(s);const mobile=phone(u.phone);const state=enabled&&mobile?"sending":"skipped";const ins=await e.DB.prepare("INSERT OR IGNORE INTO sms_events VALUES (?,?,?,?)").bind(key,kind,state,now).run();if(ins.meta.changes&&state==="sending"){let result="accepted";try{await send(e,mobile,(await get(e,"template:"+kind))||templates[kind]);}catch(err){result="uncertain";await put(e,"last_error",String(err.message).slice(0,200));}await e.DB.prepare("UPDATE sms_events SET state=? WHERE id=?").bind(result,key).run();}}
 await e.DB.prepare("INSERT INTO sms_users VALUES (?,?) ON CONFLICT(id) DO UPDATE SET snapshot=excluded.snapshot").bind(id,JSON.stringify(s)).run();
 }
 if(users.length<100){await put(e,"initialized","1");await put(e,"last_sync",new Date().toISOString());return;}
