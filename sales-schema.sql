@@ -1,0 +1,8 @@
+CREATE TABLE IF NOT EXISTS sms_sales_products(id TEXT PRIMARY KEY,title TEXT NOT NULL,description TEXT NOT NULL DEFAULT '',service_id INTEGER NOT NULL,quota_gb INTEGER NOT NULL,duration_days INTEGER NOT NULL,price_toman INTEGER NOT NULL,enabled INTEGER NOT NULL DEFAULT 1,sort_order INTEGER NOT NULL DEFAULT 0,created INTEGER NOT NULL,updated INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS sms_sales_orders(id TEXT PRIMARY KEY,telegram_id TEXT NOT NULL,chat_id TEXT NOT NULL,phone TEXT NOT NULL,product_id TEXT NOT NULL,product_snapshot TEXT NOT NULL,amount_toman INTEGER NOT NULL,amount_rial INTEGER NOT NULL,authority TEXT,payment_link TEXT,charged_toman INTEGER,status TEXT NOT NULL,subscription_username TEXT NOT NULL,subscription_id TEXT,subscription_link TEXT,verify_data TEXT,last_error TEXT NOT NULL DEFAULT '',created INTEGER NOT NULL,updated INTEGER NOT NULL,verified_at INTEGER,delivered_at INTEGER);
+CREATE TABLE IF NOT EXISTS sms_sales_sessions(telegram_id TEXT PRIMARY KEY,chat_id TEXT NOT NULL,state TEXT NOT NULL,data TEXT NOT NULL,updated INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS sms_sales_customers(telegram_id TEXT PRIMARY KEY,chat_id TEXT NOT NULL,phone TEXT,first_name TEXT,username TEXT,created INTEGER NOT NULL,updated INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS sms_sales_updates(update_id INTEGER PRIMARY KEY,created INTEGER NOT NULL);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_sms_sales_authority ON sms_sales_orders(authority) WHERE authority IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_sms_sales_orders_user ON sms_sales_orders(telegram_id,created DESC);
+CREATE INDEX IF NOT EXISTS idx_sms_sales_orders_status ON sms_sales_orders(status,updated);
