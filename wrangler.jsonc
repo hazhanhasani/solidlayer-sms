@@ -14,5 +14,12 @@
       "* * * * *"
     ]
   },
-  "keep_vars": true
+  "keep_vars": true,
+  "workers_dev": true,
+  "routes": [
+    {
+      "pattern": "shop.blluepanel.ir",
+      "custom_domain": true
+    }
+  ]
 }
