@@ -265,6 +265,9 @@ async function salesEnsureSchema(e){
  "CREATE TABLE IF NOT EXISTS sms_sales_coupon_redemptions(id TEXT PRIMARY KEY,coupon_id TEXT NOT NULL,order_id TEXT NOT NULL UNIQUE,telegram_id TEXT NOT NULL,discount_toman INTEGER NOT NULL,status TEXT NOT NULL,created INTEGER NOT NULL,redeemed_at INTEGER)",
  "CREATE TABLE IF NOT EXISTS sms_sales_referral_codes(telegram_id TEXT PRIMARY KEY,code TEXT NOT NULL UNIQUE,created INTEGER NOT NULL)",
  "CREATE TABLE IF NOT EXISTS sms_sales_referrals(invitee_id TEXT PRIMARY KEY,inviter_id TEXT NOT NULL,code TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'pending',created INTEGER NOT NULL,qualified_at INTEGER,rewarded_at INTEGER,order_id TEXT)",
+ "CREATE UNIQUE INDEX IF NOT EXISTS idx_sms_sales_wallet_authority ON sms_sales_wallet_topups(authority) WHERE authority IS NOT NULL",
+ "CREATE INDEX IF NOT EXISTS idx_sms_sales_wallet_user ON sms_sales_wallet_ledger(telegram_id,created DESC)",
+ "CREATE INDEX IF NOT EXISTS idx_sms_sales_topup_status ON sms_sales_wallet_topups(status,updated)",
  "CREATE UNIQUE INDEX IF NOT EXISTS idx_sms_sales_authority ON sms_sales_orders(authority) WHERE authority IS NOT NULL",
  "CREATE INDEX IF NOT EXISTS idx_sms_sales_orders_user ON sms_sales_orders(telegram_id,created DESC)",
  "CREATE INDEX IF NOT EXISTS idx_sms_sales_orders_status ON sms_sales_orders(status,updated)"
@@ -296,7 +299,7 @@ async function salesWalletHome(e,chat,id){
  const balance=await salesWalletBalance(e,id),rows=(await e.DB.prepare("SELECT amount_toman,kind,description,created FROM sms_sales_wallet_ledger WHERE telegram_id=? ORDER BY created DESC LIMIT 5").bind(String(id)).all()).results;
  const pending=(await e.DB.prepare("SELECT id,amount_toman,status FROM sms_sales_wallet_topups WHERE telegram_id=? AND status IN ('pending','payment_error','creating_payment','verify_uncertain') ORDER BY created DESC LIMIT 3").bind(String(id)).all()).results;
  const lines=["کیف پول Blue VPN","موجودی: "+salesMoney(balance)+" تومان"];
- if(rows.length){lines.push("\nآخرین تراکنش‌ها:");for(const x of rows)lines.push((x.amount_toman>0?"+":"")+salesMoney(x.amount_toman)+" تومان · "+String(x.description||x.kind)+" · "+new Date(x.created).toLocaleDateString("fa-IR"));}
+ if(rows.length){lines.push("\nآخرین تراکنش‌ها:");for(const x of rows)lines.push((x.amount_toman>0?"+":"")+salesMoney(Math.abs(Number(x.amount_toman)||0))+" تومان · "+String(x.description||x.kind)+" · "+new Date(x.created).toLocaleDateString("fa-IR"));}
  else lines.push("\nهنوز تراکنشی ثبت نشده است.");
  if(pending.length){lines.push("\nافزایش موجودی‌های در انتظار:");for(const x of pending)lines.push(x.id+" · "+salesMoney(x.amount_toman)+" تومان · "+x.status);}
  const buttons=[[{text:"افزایش موجودی",callback_data:"wallet_add"},{text:"تاریخچه تراکنش‌ها",callback_data:"wallet_history"}]];
@@ -308,7 +311,7 @@ async function salesWalletHistory(e,chat,id){
  const rows=(await e.DB.prepare("SELECT amount_toman,kind,reference,description,created FROM sms_sales_wallet_ledger WHERE telegram_id=? ORDER BY created DESC LIMIT 30").bind(String(id)).all()).results;
  const balance=await salesWalletBalance(e,id),lines=["تاریخچه کیف پول","موجودی فعلی: "+salesMoney(balance)+" تومان"];
  if(!rows.length)lines.push("\nتراکنشی ثبت نشده است.");
- for(const x of rows)lines.push("\n"+(x.amount_toman>0?"+":"")+salesMoney(x.amount_toman)+" تومان · "+String(x.description||x.kind)+"\n"+new Date(x.created).toLocaleString("fa-IR"));
+ for(const x of rows)lines.push("\n"+(x.amount_toman>0?"+":"")+salesMoney(Math.abs(Number(x.amount_toman)||0))+" تومان · "+String(x.description||x.kind)+"\n"+new Date(x.created).toLocaleString("fa-IR"));
  return salesSend(e,chat,lines.join("\n").slice(0,3900),{inline_keyboard:[[{text:"بازگشت به کیف پول",callback_data:"wallet"}]]});
 }
 async function salesCreateWalletInvoice(e,row,origin){
