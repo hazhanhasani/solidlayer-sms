@@ -1,5 +1,18 @@
 {
   "name": "solidlayer-sms",
   "main": "worker.js",
-  "compatibility_date": "2026-12-02"
+  "compatibility_date": "2026-12-02",
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "solidlayer-sms",
+      "database_id": "b0c0ef46-f3d6-4685-adf1-d4c31a01840d"
+    }
+  ],
+  "triggers": {
+    "crons": [
+      "*/5 * * * *"
+    ]
+  },
+  "keep_vars": true
 }
