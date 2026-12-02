@@ -20,6 +20,10 @@
     {
       "pattern": "shop.blluepanel.ir",
       "custom_domain": true
+    },
+    {
+      "pattern": "shop.bluepanel.sbs",
+      "custom_domain": true
     }
   ]
 }
