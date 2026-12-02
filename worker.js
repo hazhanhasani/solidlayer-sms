@@ -250,7 +250,7 @@ const pages={overview:"نمای کلی",customers:"مشتریان",sales:"فرو
 const actionPages={sales_product_save:"sales",sales_product_toggle:"sales",sales_category_save:"sales",sales_category_toggle:"sales",sales_bot_test:"sales",sales_webhook_setup:"sales",sales_order_check:"sales",sales_retry_delivery:"sales",sales_order_simulate:"sales",sales_coupon_save:"sales",sales_coupon_toggle:"sales",sales_referral_settings:"sales",sales_wallet_topup_check:"sales",customer_note:"customers",groups_save:"groups",delivery_refresh:"delivery",ticket_create:"tickets",ticket_update:"tickets",admin_save:"admin",telegram_test:"admin",warnings_save:"settings",save:"settings",support_register:"support",support_refresh:"support",support_send:"support",phonebook_save:"contacts",phonebook_refresh:"contacts",faraz_patterns:"patterns",faraz_balance:"lines",faraz_save:"patterns",faraz_test:"test",faraz_refresh:"lines",faraz_select:"lines",test:"test",sync:"overview"};
 
 async function salesEnsureSchema(e){
- if(await get(e,"sales_schema_version")==="3")return;
+ if(await get(e,"sales_schema_version")==="4")return;
  const sql=[
  "CREATE TABLE IF NOT EXISTS sms_sales_products(id TEXT PRIMARY KEY,title TEXT NOT NULL,description TEXT NOT NULL DEFAULT '',service_id INTEGER NOT NULL,quota_gb INTEGER NOT NULL,duration_days INTEGER NOT NULL,price_toman INTEGER NOT NULL,enabled INTEGER NOT NULL DEFAULT 1,sort_order INTEGER NOT NULL DEFAULT 0,created INTEGER NOT NULL,updated INTEGER NOT NULL)",
  "CREATE TABLE IF NOT EXISTS sms_sales_orders(id TEXT PRIMARY KEY,telegram_id TEXT NOT NULL,chat_id TEXT NOT NULL,phone TEXT NOT NULL,product_id TEXT NOT NULL,product_snapshot TEXT NOT NULL,amount_toman INTEGER NOT NULL,amount_rial INTEGER NOT NULL,authority TEXT,payment_link TEXT,charged_toman INTEGER,status TEXT NOT NULL,subscription_username TEXT NOT NULL,subscription_id TEXT,subscription_link TEXT,verify_data TEXT,last_error TEXT NOT NULL DEFAULT '',created INTEGER NOT NULL,updated INTEGER NOT NULL,verified_at INTEGER,delivered_at INTEGER)",
@@ -268,6 +268,8 @@ async function salesEnsureSchema(e){
  "CREATE UNIQUE INDEX IF NOT EXISTS idx_sms_sales_wallet_authority ON sms_sales_wallet_topups(authority) WHERE authority IS NOT NULL",
  "CREATE INDEX IF NOT EXISTS idx_sms_sales_wallet_user ON sms_sales_wallet_ledger(telegram_id,created DESC)",
  "CREATE INDEX IF NOT EXISTS idx_sms_sales_topup_status ON sms_sales_wallet_topups(status,updated)",
+ "CREATE INDEX IF NOT EXISTS idx_sms_sales_coupon_usage ON sms_sales_coupon_redemptions(coupon_id,status,telegram_id)",
+ "CREATE INDEX IF NOT EXISTS idx_sms_sales_referrals_inviter ON sms_sales_referrals(inviter_id,status)",
  "CREATE UNIQUE INDEX IF NOT EXISTS idx_sms_sales_authority ON sms_sales_orders(authority) WHERE authority IS NOT NULL",
  "CREATE INDEX IF NOT EXISTS idx_sms_sales_orders_user ON sms_sales_orders(telegram_id,created DESC)",
  "CREATE INDEX IF NOT EXISTS idx_sms_sales_orders_status ON sms_sales_orders(status,updated)"
@@ -278,7 +280,7 @@ async function salesEnsureSchema(e){
  if(!names.has("is_trial"))await e.DB.prepare("ALTER TABLE sms_sales_products ADD COLUMN is_trial INTEGER NOT NULL DEFAULT 0").run();
  await e.DB.prepare("CREATE TABLE IF NOT EXISTS sms_sales_categories(id TEXT PRIMARY KEY,title TEXT NOT NULL,description TEXT NOT NULL DEFAULT '',sort_order INTEGER NOT NULL DEFAULT 0,enabled INTEGER NOT NULL DEFAULT 1,created INTEGER NOT NULL,updated INTEGER NOT NULL)").run();
  await e.DB.prepare("CREATE TABLE IF NOT EXISTS sms_sales_trials(telegram_id TEXT PRIMARY KEY,order_id TEXT NOT NULL,created INTEGER NOT NULL)").run();
- await put(e,"sales_schema_version","3");
+ await put(e,"sales_schema_version","4");
 }
 function salesItems(raw){let d=raw;for(let i=0;i<7;i++){if(Array.isArray(d))return d;if(!d||typeof d!=="object")return [];for(const k of ["items","subscriptions","results","records","data"])if(Array.isArray(d[k]))return d[k];const k=["data","result","payload","response"].find(x=>d[x]&&typeof d[x]==="object");if(!k)break;d=d[k];}return d&&typeof d==="object"&&d.username?[d]:[];}
 function salesOne(raw){if(Array.isArray(raw))return raw[0]||null;if(!raw||typeof raw!=="object")return null;if(raw.username)return raw;for(const k of ["data","result","subscription"]){const v=raw[k];if(Array.isArray(v))return v[0]||null;if(v&&typeof v==="object")return salesOne(v);}return salesItems(raw)[0]||null;}
