@@ -250,7 +250,7 @@ const pages={overview:"نمای کلی",customers:"مشتریان",sales:"فرو
 const actionPages={sales_product_save:"sales",sales_product_toggle:"sales",sales_category_save:"sales",sales_category_toggle:"sales",sales_bot_test:"sales",sales_webhook_setup:"sales",sales_order_check:"sales",sales_retry_delivery:"sales",sales_order_simulate:"sales",customer_note:"customers",groups_save:"groups",delivery_refresh:"delivery",ticket_create:"tickets",ticket_update:"tickets",admin_save:"admin",telegram_test:"admin",warnings_save:"settings",save:"settings",support_register:"support",support_refresh:"support",support_send:"support",phonebook_save:"contacts",phonebook_refresh:"contacts",faraz_patterns:"patterns",faraz_balance:"lines",faraz_save:"patterns",faraz_test:"test",faraz_refresh:"lines",faraz_select:"lines",test:"test",sync:"overview"};
 
 async function salesEnsureSchema(e){
- if(await get(e,"sales_schema_version")==="2")return;
+ if(await get(e,"sales_schema_version")==="3")return;
  const sql=[
  "CREATE TABLE IF NOT EXISTS sms_sales_products(id TEXT PRIMARY KEY,title TEXT NOT NULL,description TEXT NOT NULL DEFAULT '',service_id INTEGER NOT NULL,quota_gb INTEGER NOT NULL,duration_days INTEGER NOT NULL,price_toman INTEGER NOT NULL,enabled INTEGER NOT NULL DEFAULT 1,sort_order INTEGER NOT NULL DEFAULT 0,created INTEGER NOT NULL,updated INTEGER NOT NULL)",
  "CREATE TABLE IF NOT EXISTS sms_sales_orders(id TEXT PRIMARY KEY,telegram_id TEXT NOT NULL,chat_id TEXT NOT NULL,phone TEXT NOT NULL,product_id TEXT NOT NULL,product_snapshot TEXT NOT NULL,amount_toman INTEGER NOT NULL,amount_rial INTEGER NOT NULL,authority TEXT,payment_link TEXT,charged_toman INTEGER,status TEXT NOT NULL,subscription_username TEXT NOT NULL,subscription_id TEXT,subscription_link TEXT,verify_data TEXT,last_error TEXT NOT NULL DEFAULT '',created INTEGER NOT NULL,updated INTEGER NOT NULL,verified_at INTEGER,delivered_at INTEGER)",
@@ -259,6 +259,12 @@ async function salesEnsureSchema(e){
  "CREATE TABLE IF NOT EXISTS sms_sales_updates(update_id INTEGER PRIMARY KEY,created INTEGER NOT NULL)",
  "CREATE TABLE IF NOT EXISTS sms_sales_categories(id TEXT PRIMARY KEY,title TEXT NOT NULL,description TEXT NOT NULL DEFAULT '',sort_order INTEGER NOT NULL DEFAULT 0,enabled INTEGER NOT NULL DEFAULT 1,created INTEGER NOT NULL,updated INTEGER NOT NULL)",
  "CREATE TABLE IF NOT EXISTS sms_sales_trials(telegram_id TEXT PRIMARY KEY,order_id TEXT NOT NULL,created INTEGER NOT NULL)",
+ "CREATE TABLE IF NOT EXISTS sms_sales_wallet_ledger(id TEXT PRIMARY KEY,telegram_id TEXT NOT NULL,amount_toman INTEGER NOT NULL,kind TEXT NOT NULL,reference TEXT NOT NULL UNIQUE,description TEXT NOT NULL DEFAULT '',created INTEGER NOT NULL)",
+ "CREATE TABLE IF NOT EXISTS sms_sales_wallet_topups(id TEXT PRIMARY KEY,telegram_id TEXT NOT NULL,chat_id TEXT NOT NULL,amount_toman INTEGER NOT NULL,amount_rial INTEGER NOT NULL,authority TEXT,payment_link TEXT,charged_toman INTEGER,status TEXT NOT NULL,last_error TEXT NOT NULL DEFAULT '',created INTEGER NOT NULL,updated INTEGER NOT NULL,verified_at INTEGER)",
+ "CREATE TABLE IF NOT EXISTS sms_sales_coupons(id TEXT PRIMARY KEY,code TEXT NOT NULL UNIQUE,discount_type TEXT NOT NULL,discount_value INTEGER NOT NULL,max_uses INTEGER NOT NULL DEFAULT 0,per_user_limit INTEGER NOT NULL DEFAULT 1,min_order_toman INTEGER NOT NULL DEFAULT 0,expires_at INTEGER,enabled INTEGER NOT NULL DEFAULT 1,created INTEGER NOT NULL,updated INTEGER NOT NULL)",
+ "CREATE TABLE IF NOT EXISTS sms_sales_coupon_redemptions(id TEXT PRIMARY KEY,coupon_id TEXT NOT NULL,order_id TEXT NOT NULL UNIQUE,telegram_id TEXT NOT NULL,discount_toman INTEGER NOT NULL,status TEXT NOT NULL,created INTEGER NOT NULL,redeemed_at INTEGER)",
+ "CREATE TABLE IF NOT EXISTS sms_sales_referral_codes(telegram_id TEXT PRIMARY KEY,code TEXT NOT NULL UNIQUE,created INTEGER NOT NULL)",
+ "CREATE TABLE IF NOT EXISTS sms_sales_referrals(invitee_id TEXT PRIMARY KEY,inviter_id TEXT NOT NULL,code TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'pending',created INTEGER NOT NULL,qualified_at INTEGER,rewarded_at INTEGER,order_id TEXT)",
  "CREATE UNIQUE INDEX IF NOT EXISTS idx_sms_sales_authority ON sms_sales_orders(authority) WHERE authority IS NOT NULL",
  "CREATE INDEX IF NOT EXISTS idx_sms_sales_orders_user ON sms_sales_orders(telegram_id,created DESC)",
  "CREATE INDEX IF NOT EXISTS idx_sms_sales_orders_status ON sms_sales_orders(status,updated)"
@@ -269,7 +275,7 @@ async function salesEnsureSchema(e){
  if(!names.has("is_trial"))await e.DB.prepare("ALTER TABLE sms_sales_products ADD COLUMN is_trial INTEGER NOT NULL DEFAULT 0").run();
  await e.DB.prepare("CREATE TABLE IF NOT EXISTS sms_sales_categories(id TEXT PRIMARY KEY,title TEXT NOT NULL,description TEXT NOT NULL DEFAULT '',sort_order INTEGER NOT NULL DEFAULT 0,enabled INTEGER NOT NULL DEFAULT 1,created INTEGER NOT NULL,updated INTEGER NOT NULL)").run();
  await e.DB.prepare("CREATE TABLE IF NOT EXISTS sms_sales_trials(telegram_id TEXT PRIMARY KEY,order_id TEXT NOT NULL,created INTEGER NOT NULL)").run();
- await put(e,"sales_schema_version","2");
+ await put(e,"sales_schema_version","3");
 }
 function salesItems(raw){let d=raw;for(let i=0;i<7;i++){if(Array.isArray(d))return d;if(!d||typeof d!=="object")return [];for(const k of ["items","subscriptions","results","records","data"])if(Array.isArray(d[k]))return d[k];const k=["data","result","payload","response"].find(x=>d[x]&&typeof d[x]==="object");if(!k)break;d=d[k];}return d&&typeof d==="object"&&d.username?[d]:[];}
 function salesOne(raw){if(Array.isArray(raw))return raw[0]||null;if(!raw||typeof raw!=="object")return null;if(raw.username)return raw;for(const k of ["data","result","subscription"]){const v=raw[k];if(Array.isArray(v))return v[0]||null;if(v&&typeof v==="object")return salesOne(v);}return salesItems(raw)[0]||null;}
@@ -284,6 +290,149 @@ async function salesSession(e,id){const x=await e.DB.prepare("SELECT * FROM sms_
 async function salesSetSession(e,id,chat,state,data={}){return e.DB.prepare("INSERT INTO sms_sales_sessions(telegram_id,chat_id,state,data,updated) VALUES (?,?,?,?,?) ON CONFLICT(telegram_id) DO UPDATE SET chat_id=excluded.chat_id,state=excluded.state,data=excluded.data,updated=excluded.updated").bind(String(id),String(chat),state,JSON.stringify(data),Date.now()).run();}
 async function salesClearSession(e,id){return e.DB.prepare("DELETE FROM sms_sales_sessions WHERE telegram_id=?").bind(String(id)).run();}
 async function salesStoreCustomer(e,id,chat,profile={},mobile=null){const now=Date.now();return e.DB.prepare("INSERT INTO sms_sales_customers(telegram_id,chat_id,phone,first_name,username,created,updated) VALUES (?,?,?,?,?,?,?) ON CONFLICT(telegram_id) DO UPDATE SET chat_id=excluded.chat_id,phone=COALESCE(excluded.phone,sms_sales_customers.phone),first_name=excluded.first_name,username=excluded.username,updated=excluded.updated").bind(String(id),String(chat),mobile,String(profile.first_name||"").slice(0,100),String(profile.username||"").slice(0,64),now,now).run();}
+
+async function salesWalletBalance(e,id){const x=await e.DB.prepare("SELECT COALESCE(SUM(amount_toman),0) AS balance FROM sms_sales_wallet_ledger WHERE telegram_id=?").bind(String(id)).first();return Number(x?.balance)||0;}
+async function salesWalletHome(e,chat,id){
+ const balance=await salesWalletBalance(e,id),rows=(await e.DB.prepare("SELECT amount_toman,kind,description,created FROM sms_sales_wallet_ledger WHERE telegram_id=? ORDER BY created DESC LIMIT 5").bind(String(id)).all()).results;
+ const pending=(await e.DB.prepare("SELECT id,amount_toman,status FROM sms_sales_wallet_topups WHERE telegram_id=? AND status IN ('pending','payment_error','creating_payment','verify_uncertain') ORDER BY created DESC LIMIT 3").bind(String(id)).all()).results;
+ const lines=["کیف پول Blue VPN","موجودی: "+salesMoney(balance)+" تومان"];
+ if(rows.length){lines.push("\nآخرین تراکنش‌ها:");for(const x of rows)lines.push((x.amount_toman>0?"+":"")+salesMoney(x.amount_toman)+" تومان · "+String(x.description||x.kind)+" · "+new Date(x.created).toLocaleDateString("fa-IR"));}
+ else lines.push("\nهنوز تراکنشی ثبت نشده است.");
+ if(pending.length){lines.push("\nافزایش موجودی‌های در انتظار:");for(const x of pending)lines.push(x.id+" · "+salesMoney(x.amount_toman)+" تومان · "+x.status);}
+ const buttons=[[{text:"افزایش موجودی",callback_data:"wallet_add"},{text:"تاریخچه تراکنش‌ها",callback_data:"wallet_history"}]];
+ for(const x of pending){if(x.status==="pending")buttons.push([{text:"بررسی افزایش موجودی "+x.id.slice(-5),callback_data:"wallet_check:"+x.id}]);else if(x.status==="payment_error")buttons.push([{text:"تلاش مجدد فاکتور "+x.id.slice(-5),callback_data:"wallet_retry:"+x.id}]);}
+ buttons.push([{text:"بازگشت به منوی اصلی",callback_data:"home"}]);
+ return salesSend(e,chat,lines.join("\n").slice(0,3900),{inline_keyboard:buttons});
+}
+async function salesWalletHistory(e,chat,id){
+ const rows=(await e.DB.prepare("SELECT amount_toman,kind,reference,description,created FROM sms_sales_wallet_ledger WHERE telegram_id=? ORDER BY created DESC LIMIT 30").bind(String(id)).all()).results;
+ const balance=await salesWalletBalance(e,id),lines=["تاریخچه کیف پول","موجودی فعلی: "+salesMoney(balance)+" تومان"];
+ if(!rows.length)lines.push("\nتراکنشی ثبت نشده است.");
+ for(const x of rows)lines.push("\n"+(x.amount_toman>0?"+":"")+salesMoney(x.amount_toman)+" تومان · "+String(x.description||x.kind)+"\n"+new Date(x.created).toLocaleString("fa-IR"));
+ return salesSend(e,chat,lines.join("\n").slice(0,3900),{inline_keyboard:[[{text:"بازگشت به کیف پول",callback_data:"wallet"}]]});
+}
+async function salesCreateWalletInvoice(e,row,origin){
+ try{
+  const result=await salesCubePayCall(e,"/api/v1/create-payment.php",{amount:Number(row.amount_rial),order_id:row.id,callback_url:origin.replace(/\/$/,"")+"/cubepay/callback",description:("Blue VPN wallet top-up "+row.id).slice(0,255),ttl_minutes:30}),d=result.data||{};
+  if(!result.ok||d.success!==true||!d.authority||!d.payment_link)throw Error("CubePay HTTP "+result.status+" — "+String(d.message||"ساخت فاکتور ناموفق بود").slice(0,140));
+  let u;try{u=new URL(d.payment_link);if(u.protocol!=="https:"||u.hostname!=="cubevps.ir")throw Error();}catch{throw Error("لینک پرداخت برگشتی از CubePay معتبر نیست");}
+  const charged=Number.isFinite(Number(d.pay_amount_toman))?Number(d.pay_amount_toman):Number(row.amount_toman);
+  await e.DB.prepare("UPDATE sms_sales_wallet_topups SET authority=?,payment_link=?,charged_toman=?,status='pending',last_error='',updated=? WHERE id=?").bind(String(d.authority),u.toString(),charged,Date.now(),row.id).run();
+  await salesSend(e,row.chat_id,"فاکتور افزایش موجودی کیف پول آماده است.\n\nمبلغ شارژ: "+salesMoney(row.amount_toman)+" تومان\nمبلغ درگاه: "+salesMoney(charged)+" تومان\nشناسه: "+row.id+"\nپس از تأیید CubePay، موجودی به‌صورت خودکار افزوده می‌شود.",{inline_keyboard:[[{text:"پرداخت با CubePay",url:u.toString()}],[{text:"بررسی پرداخت",callback_data:"wallet_check:"+row.id}],[{text:"کیف پول",callback_data:"wallet"}]]});
+  await salesNotifyAdmin(e,"فاکتور شارژ کیف پول ایجاد شد\nشناسه: "+row.id+"\nمبلغ: "+salesMoney(row.amount_toman)+" تومان");
+  return true;
+ }catch(err){
+  await e.DB.prepare("UPDATE sms_sales_wallet_topups SET status='payment_error',last_error=?,updated=? WHERE id=? AND status!='paid'").bind(String(err.message).slice(0,240),Date.now(),row.id).run();
+  try{await salesSend(e,row.chat_id,"ساخت فاکتور افزایش موجودی ناموفق بود. می‌توانید از کیف پول دوباره تلاش کنید.",{inline_keyboard:[[{text:"تلاش مجدد",callback_data:"wallet_retry:"+row.id}],[{text:"کیف پول",callback_data:"wallet"}]]});}catch{}
+  await salesNotifyAdmin(e,"خطا در ساخت فاکتور شارژ کیف پول\n"+row.id+"\n"+String(err.message).slice(0,160));return false;
+ }
+}
+async function salesWalletTopup(e,chat,id,amount,origin){
+ if(!Number.isSafeInteger(amount)||amount<10000||amount>100000000) return salesSend(e,chat,"مبلغ شارژ باید بین ۱۰٬۰۰۰ تا ۱۰۰٬۰۰۰٬۰۰۰ تومان باشد.");
+ const oid="WLT-"+Date.now().toString(36).toUpperCase()+"-"+crypto.randomUUID().replace(/-/g,"").slice(0,8).toUpperCase(),now=Date.now();
+ await e.DB.prepare("INSERT INTO sms_sales_wallet_topups(id,telegram_id,chat_id,amount_toman,amount_rial,status,last_error,created,updated) VALUES (?,?,?,?,?,'creating_payment','',?,?)").bind(oid,String(id),String(chat),amount,amount*10,now,now).run();
+ await salesClearSession(e,id);
+ return salesCreateWalletInvoice(e,await e.DB.prepare("SELECT * FROM sms_sales_wallet_topups WHERE id=?").bind(oid).first(),origin);
+}
+async function salesVerifyWalletTopup(e,row){
+ if(!row||row.status==="paid")return row;
+ if(row.status!=="pending"||!row.authority)return row;
+ const claim=await e.DB.prepare("UPDATE sms_sales_wallet_topups SET status='verifying',updated=? WHERE id=? AND status='pending'").bind(Date.now(),row.id).run();
+ if(!claim.meta.changes)return await e.DB.prepare("SELECT * FROM sms_sales_wallet_topups WHERE id=?").bind(row.id).first();
+ let result;
+ try{result=await salesCubePayCall(e,"/api/v1/verify-payment.php",{authority:String(row.authority)});}
+ catch(err){await e.DB.prepare("UPDATE sms_sales_wallet_topups SET status='verify_uncertain',last_error=?,updated=? WHERE id=? AND status='verifying'").bind(String(err.message).slice(0,200),Date.now(),row.id).run();await salesNotifyAdmin(e,"نتیجه تأیید شارژ کیف پول نامشخص است: "+row.id);return await e.DB.prepare("SELECT * FROM sms_sales_wallet_topups WHERE id=?").bind(row.id).first();}
+ const d=result.data||{};
+ if(result.ok&&d.success===true){
+  if(String(d.order_id||"")!==String(row.id)||Number(d.amount)!==Number(row.amount_rial)){
+   await e.DB.prepare("UPDATE sms_sales_wallet_topups SET status='verify_uncertain',last_error='مغایرت شناسه سفارش یا مبلغ در پاسخ CubePay',updated=? WHERE id=?").bind(Date.now(),row.id).run();
+   await salesNotifyAdmin(e,"مغایرت پاسخ CubePay برای شارژ کیف پول؛ اعتبار ثبت نشد: "+row.id);
+   return await e.DB.prepare("SELECT * FROM sms_sales_wallet_topups WHERE id=?").bind(row.id).first();
+  }
+  await e.DB.batch([
+   e.DB.prepare("INSERT OR IGNORE INTO sms_sales_wallet_ledger(id,telegram_id,amount_toman,kind,reference,description,created) VALUES (?,?,?,?,?,?,?)").bind(crypto.randomUUID(),String(row.telegram_id),Number(row.amount_toman),"topup","wallet_topup:"+row.id,"شارژ کیف پول از CubePay",Date.now()),
+   e.DB.prepare("UPDATE sms_sales_wallet_topups SET status='paid',last_error='',verified_at=?,updated=? WHERE id=? AND status='verifying'").bind(Date.now(),Date.now(),row.id)
+  ]);
+  const balance=await salesWalletBalance(e,row.telegram_id);
+  try{await salesSend(e,row.chat_id,"پرداخت شارژ کیف پول تأیید شد.\nمبلغ افزوده‌شده: "+salesMoney(row.amount_toman)+" تومان\nموجودی فعلی: "+salesMoney(balance)+" تومان",{inline_keyboard:[[{text:"کیف پول من",callback_data:"wallet"}],[{text:"خرید اشتراک",callback_data:"catalog"}]]});}catch{}
+  await salesNotifyAdmin(e,"شارژ کیف پول تأیید شد\n"+row.id+" · "+salesMoney(row.amount_toman)+" تومان");
+ }else if(result.status===402||String(d.status||"").toLowerCase()==="pending"){
+  await e.DB.prepare("UPDATE sms_sales_wallet_topups SET status='pending',last_error='پرداخت هنوز تأیید نشده است',updated=? WHERE id=? AND status='verifying'").bind(Date.now(),row.id).run();
+ }else if(result.status===410||["expired","failed"].includes(String(d.status||"").toLowerCase())){
+  await e.DB.prepare("UPDATE sms_sales_wallet_topups SET status='failed',last_error='فاکتور منقضی یا ناموفق است',updated=? WHERE id=? AND status='verifying'").bind(Date.now(),row.id).run();
+ }else{
+  await e.DB.prepare("UPDATE sms_sales_wallet_topups SET status='verify_uncertain',last_error=?,updated=? WHERE id=? AND status='verifying'").bind("پاسخ قطعی دریافت نشد (HTTP "+result.status+")",Date.now(),row.id).run();
+  await salesNotifyAdmin(e,"شارژ کیف پول نیازمند بررسی دستی است: "+row.id);
+ }
+ return await e.DB.prepare("SELECT * FROM sms_sales_wallet_topups WHERE id=?").bind(row.id).first();
+}
+async function salesCouponPreview(e,code,telegramId,baseAmount){
+ const c=await e.DB.prepare("SELECT * FROM sms_sales_coupons WHERE code=? AND enabled=1").bind(String(code).toUpperCase()).first();
+ if(!c)return {error:"کد تخفیف معتبر یا فعال نیست."};
+ if(c.expires_at&&Number(c.expires_at)<=Date.now())return {error:"مهلت استفاده از این کد به پایان رسیده است."};
+ if(Number(baseAmount)<Number(c.min_order_toman))return {error:"حداقل مبلغ سفارش برای این کد رعایت نشده است."};
+ const used=await e.DB.prepare("SELECT COUNT(*) AS n FROM sms_sales_coupon_redemptions WHERE coupon_id=? AND status IN ('reserved','redeemed')").bind(c.id).first();
+ if(Number(c.max_uses)>0&&Number(used?.n)>=Number(c.max_uses))return {error:"ظرفیت استفاده از این کد تکمیل شده است."};
+ const personal=await e.DB.prepare("SELECT COUNT(*) AS n FROM sms_sales_coupon_redemptions WHERE coupon_id=? AND telegram_id=? AND status IN ('reserved','redeemed')").bind(c.id,String(telegramId)).first();
+ if(Number(personal?.n)>=Number(c.per_user_limit))return {error:"سهمیه استفاده شما از این کد تکمیل شده است."};
+ const discount=c.discount_type==="percent"?Math.floor(Number(baseAmount)*Number(c.discount_value)/100):Number(c.discount_value);
+ if(!Number.isSafeInteger(discount)||discount<1||discount>=Number(baseAmount)-99)return {error:"مقدار تخفیف این کد برای این محصول قابل اعمال نیست."};
+ return {coupon:c,discount,finalAmount:Number(baseAmount)-discount};
+}
+async function salesReserveCoupon(e,code,telegramId,baseAmount,orderId){
+ const preview=await salesCouponPreview(e,code,telegramId,baseAmount);if(preview.error)throw Error(preview.error);
+ const now=Date.now(),ins=await e.DB.prepare("INSERT INTO sms_sales_coupon_redemptions(id,coupon_id,order_id,telegram_id,discount_toman,status,created) SELECT ?,id,?,?,?,'reserved',? FROM sms_sales_coupons WHERE id=? AND enabled=1 AND (expires_at IS NULL OR expires_at>?) AND (max_uses=0 OR (SELECT COUNT(*) FROM sms_sales_coupon_redemptions r WHERE r.coupon_id=sms_sales_coupons.id AND r.status IN ('reserved','redeemed'))<max_uses) AND (SELECT COUNT(*) FROM sms_sales_coupon_redemptions r WHERE r.coupon_id=sms_sales_coupons.id AND r.telegram_id=? AND r.status IN ('reserved','redeemed'))<per_user_limit").bind(crypto.randomUUID(),orderId,String(telegramId),preview.discount,now,preview.coupon.id,now,String(telegramId)).run();
+ if(!ins.meta.changes)throw Error("ظرفیت کد تخفیف هم‌زمان تکمیل شده یا دیگر قابل استفاده نیست.");
+ return {coupon_id:preview.coupon.id,code:preview.coupon.code,discount:preview.discount,finalAmount:preview.finalAmount};
+}
+async function salesReleaseCoupon(e,orderId){await e.DB.prepare("UPDATE sms_sales_coupon_redemptions SET status='released' WHERE order_id=? AND status='reserved'").bind(String(orderId)).run();}
+async function salesRedeemCoupon(e,orderId){await e.DB.prepare("UPDATE sms_sales_coupon_redemptions SET status='redeemed',redeemed_at=? WHERE order_id=? AND status='reserved'").bind(Date.now(),String(orderId)).run();}
+async function salesEnsureReferralCode(e,id){
+ let row=await e.DB.prepare("SELECT code FROM sms_sales_referral_codes WHERE telegram_id=?").bind(String(id)).first();if(row)return row.code;
+ for(let n=0;n<4;n++){const code=crypto.randomUUID().replace(/-/g,"").slice(0,10).toUpperCase();await e.DB.prepare("INSERT OR IGNORE INTO sms_sales_referral_codes(telegram_id,code,created) VALUES (?,?,?)").bind(String(id),code,Date.now()).run();row=await e.DB.prepare("SELECT code FROM sms_sales_referral_codes WHERE telegram_id=?").bind(String(id)).first();if(row)return row.code;}
+ throw Error("ساخت کد دعوت انجام نشد");
+}
+async function salesRegisterReferral(e,invitee,code){
+ const ref=await e.DB.prepare("SELECT telegram_id FROM sms_sales_referral_codes WHERE code=?").bind(String(code).toUpperCase()).first();
+ if(!ref||String(ref.telegram_id)===String(invitee))return false;
+ const prior=await e.DB.prepare("SELECT id FROM sms_sales_orders WHERE telegram_id=? LIMIT 1").bind(String(invitee)).first();if(prior)return false;
+ const ins=await e.DB.prepare("INSERT OR IGNORE INTO sms_sales_referrals(invitee_id,inviter_id,code,status,created) VALUES (?,?,?,'pending',?)").bind(String(invitee),String(ref.telegram_id),String(code).toUpperCase(),Date.now()).run();
+ return !!ins.meta.changes;
+}
+async function salesReferralInfo(e,chat,id){
+ const code=await salesEnsureReferralCode(e,id),bot=String(await get(e,"sales_bot_name")||"").replace(/^@/,""),link=bot?"https://t.me/"+bot+"?start=ref_"+code:"کد دعوت شما: "+code;
+ const stats=await e.DB.prepare("SELECT COUNT(*) AS total,SUM(CASE WHEN status='rewarded' THEN 1 ELSE 0 END) AS rewarded FROM sms_sales_referrals WHERE inviter_id=?").bind(String(id)).first();
+ const balance=await salesWalletBalance(e,id),enabled=(await get(e,"sales_referral_enabled"))==="1";
+ return salesSend(e,chat,"دعوت دوستان به Blue VPN\n\nلینک اختصاصی شما:\n"+link+"\n\nدعوت‌های ثبت‌شده: "+salesMoney(stats?.total||0)+"\nدعوت‌های واجد شرایط: "+salesMoney(stats?.rewarded||0)+"\nموجودی کیف پول: "+salesMoney(balance)+" تومان\n"+(enabled?"پاداش پس از اولین خرید پرداختی و تحویل موفق ثبت می‌شود.":"طرح پاداش فعلاً توسط مدیر غیرفعال است."),{inline_keyboard:[[{text:"کیف پول من",callback_data:"wallet"}],[{text:"منوی اصلی",callback_data:"home"}]]});
+}
+async function salesRewardReferral(e,row,product){
+ if(!row||Number(product?.is_trial)===1||(await get(e,"sales_referral_enabled"))!=="1")return;
+ const ref=await e.DB.prepare("SELECT * FROM sms_sales_referrals WHERE invitee_id=? AND status='pending'").bind(String(row.telegram_id)).first();if(!ref)return;
+ const inviterReward=safeInt(await get(e,"sales_referral_inviter_reward_toman")||0,0,100000000,0),inviteeReward=safeInt(await get(e,"sales_referral_invitee_reward_toman")||0,0,100000000,0);
+ if(inviterReward===0&&inviteeReward===0)return;
+ const now=Date.now(),batch=[];
+ if(inviterReward>0)batch.push(e.DB.prepare("INSERT OR IGNORE INTO sms_sales_wallet_ledger(id,telegram_id,amount_toman,kind,reference,description,created) VALUES (?,?,?,?,?,?,?)").bind(crypto.randomUUID(),String(ref.inviter_id),inviterReward,"referral_inviter","referrer:"+String(row.telegram_id),"پاداش دعوت دوست",now));
+ if(inviteeReward>0)batch.push(e.DB.prepare("INSERT OR IGNORE INTO sms_sales_wallet_ledger(id,telegram_id,amount_toman,kind,reference,description,created) VALUES (?,?,?,?,?,?,?)").bind(crypto.randomUUID(),String(row.telegram_id),inviteeReward,"referral_invitee","invitee:"+String(row.telegram_id),"هدیه عضویت با دعوت دوستان",now));
+ batch.push(e.DB.prepare("UPDATE sms_sales_referrals SET status='rewarded',qualified_at=?,rewarded_at=?,order_id=? WHERE invitee_id=? AND status='pending'").bind(now,now,String(row.id),String(row.telegram_id)));
+ await e.DB.batch(batch);
+ const inviter=await e.DB.prepare("SELECT chat_id FROM sms_sales_customers WHERE telegram_id=?").bind(String(ref.inviter_id)).first();
+ if(inviterReward>0&&inviter?.chat_id)try{await salesSend(e,inviter.chat_id,"دوست دعوت‌شده شما اولین اشتراک خود را با موفقیت خریداری کرد. "+salesMoney(inviterReward)+" تومان به کیف پول شما افزوده شد.",{inline_keyboard:[[{text:"کیف پول من",callback_data:"wallet"}]]});}catch{}
+ if(inviteeReward>0)try{await salesSend(e,row.chat_id,"هدیه خوش‌آمدگویی دعوت دوستان: "+salesMoney(inviteeReward)+" تومان به کیف پول شما افزوده شد.",{inline_keyboard:[[{text:"کیف پول من",callback_data:"wallet"}]]});}catch{}
+}
+async function salesContinueCheckout(e,chat,id,origin,profile,couponCode=null){
+ const session=await salesSession(e,id);if(!session||!["awaiting_coupon","awaiting_phone"].includes(session.state))return salesSend(e,chat,"مرحله خرید منقضی شده است؛ لطفاً محصول را دوباره انتخاب کنید.");
+ const p=await e.DB.prepare("SELECT * FROM sms_sales_products WHERE id=? AND enabled=1").bind(session.data.product_id).first();if(!p){await salesClearSession(e,id);return salesSend(e,chat,"این محصول دیگر فعال نیست.");}
+ const code=couponCode??session.data.coupon_code??null,c=await e.DB.prepare("SELECT phone FROM sms_sales_customers WHERE telegram_id=?").bind(String(id)).first();
+ if(c?.phone&&phone(c.phone)){await salesClearSession(e,id);return salesCreateOrder(e,chat,id,p,phone(c.phone),origin,profile,code);}
+ await salesSetSession(e,id,chat,"awaiting_phone",{product_id:p.id,coupon_code:code});
+ return salesSend(e,chat,"برای ادامه خرید، شماره موبایل خودتان را ارسال کنید.",{keyboard:[[{text:"ارسال شماره موبایل من",request_contact:true}],[{text:"لغو"}]],resize_keyboard:true,one_time_keyboard:true});
+}
+async function salesBeginProductCheckout(e,chat,id,p,origin,profile){
+ const c=await e.DB.prepare("SELECT phone FROM sms_sales_customers WHERE telegram_id=?").bind(String(id)).first();
+ if(Number(p.is_trial)===1){if(c?.phone&&phone(c.phone))return salesCreateOrder(e,chat,id,p,phone(c.phone),origin,profile,null);await salesSetSession(e,id,chat,"awaiting_phone",{product_id:p.id,coupon_code:null});return salesSend(e,chat,"برای دریافت حساب آزمایشی، شماره موبایل خودتان را ارسال کنید.",{keyboard:[[{text:"ارسال شماره موبایل من",request_contact:true}],[{text:"لغو"}]],resize_keyboard:true,one_time_keyboard:true});}
+ await salesSetSession(e,id,chat,"awaiting_coupon",{product_id:p.id,coupon_code:null});
+ return salesSend(e,chat,"اگر کد تخفیف دارید همین‌جا ارسال کنید؛ در غیر این صورت «ادامه بدون کد» را بزنید.",{inline_keyboard:[[{text:"ادامه بدون کد تخفیف",callback_data:"coupon_skip"}],[{text:"لغو خرید",callback_data:"cancel"}]]});
+}
 async function salesHome(e,chat){return salesSend(e,chat,"به فروشگاه رسمی Blue VPN | بلو وی پی ان خوش آمدید.\nاز اینجا می‌توانید سرویس‌ها را ببینید، اشتراک بخرید و خدمات خریداری‌شده را مدیریت کنید.",{inline_keyboard:[[{text:"🛒 خرید اشتراک",callback_data:"catalog"}],[{text:"🌐 خدمات من",callback_data:"myservices"},{text:"📦 سفارش‌های من",callback_data:"myorders"}],[{text:"ℹ️ راهنما",callback_data:"help"}]]});}
 async function salesCatalog(e,chat,categoryId=null){
  const cats=(await e.DB.prepare("SELECT c.id,c.title FROM sms_sales_categories c WHERE c.enabled=1 AND EXISTS(SELECT 1 FROM sms_sales_products p WHERE p.category_id=c.id AND p.enabled=1) ORDER BY c.sort_order,c.title LIMIT 30").all()).results;
