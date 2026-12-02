@@ -461,7 +461,7 @@ async function salesBeginProductCheckout(e,chat,id,p,origin,profile){
  return salesSend(e,chat,blueTitle("🛒 انتخاب اشتراک")+"\nمحصول: "+String(p.title)+"\nحجم: "+String(p.quota_gb)+" گیگابایت\nمدت: "+String(p.duration_days)+" روز\nقیمت: "+salesMoney(p.price_toman)+" تومان\n\nاگر کد تخفیف دارید ارسال کنید؛ در غیر این صورت بدون کد ادامه دهید.",{inline_keyboard:[[{text:"ادامه بدون کد تخفیف",callback_data:"coupon_skip"}],[{text:"لغو خرید",callback_data:"cancel"}]]});
 }
 
-const blueOrigin="https://solidlayer-sms.hazhanhasani4268.workers.dev";
+const blueOrigin="https://shop.blluepanel.ir";
 const blueKinds={support:"پشتیبانی",renew:"تمدید اشتراک",volume:"افزایش حجم",time:"افزایش زمان",reseller:"درخواست همکاری فروش"};
 const blueStates={open:"ثبت‌شده",working:"در حال بررسی",closed:"بسته‌شده"};
 const blueBack={inline_keyboard:[[{text:"‹ منوی اصلی",callback_data:"home"}]]};
@@ -588,7 +588,7 @@ async function salesReconcileWalletTopups(e){try{await salesEnsureSchema(e);cons
 async function salesReconcileReferrals(e){try{if((await get(e,"sales_referral_enabled"))!=="1")return;const rows=(await e.DB.prepare("SELECT r.invitee_id,o.id,o.telegram_id,o.chat_id,o.product_snapshot FROM sms_sales_referrals r JOIN sms_sales_orders o ON o.telegram_id=r.invitee_id WHERE r.status='pending' AND o.status='fulfilled' AND o.id=(SELECT x.id FROM sms_sales_orders x WHERE x.telegram_id=r.invitee_id AND x.status='fulfilled' AND COALESCE(json_extract(x.product_snapshot,'$.is_trial'),0)=0 ORDER BY x.delivered_at LIMIT 1) ORDER BY o.delivered_at LIMIT 10").all()).results;for(const row of rows){let p={};try{p=JSON.parse(row.product_snapshot||"{}");}catch{}await salesRewardReferral(e,row,p);}}catch(err){console.error("Referral reconciliation failed:",String(err.message||err).slice(0,180));}}
 const headers={"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'"};
 export default {async scheduled(c,e,ctx){ctx.waitUntil(sync(e));ctx.waitUntil(salesReconcileOrders(e));ctx.waitUntil(salesReconcileWalletTopups(e));ctx.waitUntil(salesReconcileReferrals(e));},async fetch(r,e){
-const publicPath=new URL(r.url).pathname;if(publicPath==="/telegram/sales/webhook")return salesTelegramWebhook(r,e);if(publicPath==="/cubepay/callback")return salesCubePayCallback(r,e);if(publicPath==="/bluevpn")return blueMiniPage(r);if(publicPath==="/bluevpn/api")return blueMiniData(r,e);
+const requestUrl=new URL(r.url),publicPath=requestUrl.pathname;if(requestUrl.hostname==="shop.blluepanel.ir"){if(publicPath==="/bluevpn"||publicPath==="/")return blueMiniPage(r);if(publicPath==="/bluevpn/api")return blueMiniData(r,e);return new Response("Not Found",{status:404,headers:{"Cache-Control":"no-store"}});}if(publicPath==="/telegram/sales/webhook")return salesTelegramWebhook(r,e);if(publicPath==="/cubepay/callback")return salesCubePayCallback(r,e);if(publicPath==="/bluevpn")return blueMiniPage(r);if(publicPath==="/bluevpn/api")return blueMiniData(r,e);
 if(!e.ADMIN_PASSWORD)return new Response("Set ADMIN_PASSWORD in Worker secrets",{status:503});
 const auth=r.headers.get("Authorization");let ok=false;try{ok=atob(auth?.split(" ")[1]||"")==="admin:"+e.ADMIN_PASSWORD;}catch{}
 if(!ok)return new Response("Authentication required",{status:401,headers:{"WWW-Authenticate":'Basic realm="SolidLayer SMS", charset="UTF-8"',"Cache-Control":"no-store"}});const otp=await twoFactor(r,e);if(otp)return otp;
