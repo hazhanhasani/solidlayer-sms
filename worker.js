@@ -250,7 +250,7 @@ const pages={overview:"نمای کلی",customers:"مشتریان",sales:"فرو
 const actionPages={sales_product_save:"sales",sales_product_toggle:"sales",sales_category_save:"sales",sales_category_toggle:"sales",sales_bot_test:"sales",sales_webhook_setup:"sales",sales_order_check:"sales",sales_retry_delivery:"sales",sales_order_simulate:"sales",sales_coupon_save:"sales",sales_coupon_toggle:"sales",sales_referral_settings:"sales",sales_wallet_topup_check:"sales",customer_note:"customers",groups_save:"groups",delivery_refresh:"delivery",ticket_create:"tickets",ticket_update:"tickets",admin_save:"admin",telegram_test:"admin",warnings_save:"settings",save:"settings",support_register:"support",support_refresh:"support",support_send:"support",phonebook_save:"contacts",phonebook_refresh:"contacts",faraz_patterns:"patterns",faraz_balance:"lines",faraz_save:"patterns",faraz_test:"test",faraz_refresh:"lines",faraz_select:"lines",test:"test",sync:"overview"};
 
 async function salesEnsureSchema(e){
- if(await get(e,"sales_schema_version")==="4")return;
+ if(await get(e,"sales_schema_version")==="5")return;
  const sql=[
  "CREATE TABLE IF NOT EXISTS sms_sales_products(id TEXT PRIMARY KEY,title TEXT NOT NULL,description TEXT NOT NULL DEFAULT '',service_id INTEGER NOT NULL,quota_gb INTEGER NOT NULL,duration_days INTEGER NOT NULL,price_toman INTEGER NOT NULL,enabled INTEGER NOT NULL DEFAULT 1,sort_order INTEGER NOT NULL DEFAULT 0,created INTEGER NOT NULL,updated INTEGER NOT NULL)",
  "CREATE TABLE IF NOT EXISTS sms_sales_orders(id TEXT PRIMARY KEY,telegram_id TEXT NOT NULL,chat_id TEXT NOT NULL,phone TEXT NOT NULL,product_id TEXT NOT NULL,product_snapshot TEXT NOT NULL,amount_toman INTEGER NOT NULL,amount_rial INTEGER NOT NULL,authority TEXT,payment_link TEXT,charged_toman INTEGER,status TEXT NOT NULL,subscription_username TEXT NOT NULL,subscription_id TEXT,subscription_link TEXT,verify_data TEXT,last_error TEXT NOT NULL DEFAULT '',created INTEGER NOT NULL,updated INTEGER NOT NULL,verified_at INTEGER,delivered_at INTEGER)",
@@ -265,6 +265,9 @@ async function salesEnsureSchema(e){
  "CREATE TABLE IF NOT EXISTS sms_sales_coupon_redemptions(id TEXT PRIMARY KEY,coupon_id TEXT NOT NULL,order_id TEXT NOT NULL UNIQUE,telegram_id TEXT NOT NULL,discount_toman INTEGER NOT NULL,status TEXT NOT NULL,created INTEGER NOT NULL,redeemed_at INTEGER)",
  "CREATE TABLE IF NOT EXISTS sms_sales_referral_codes(telegram_id TEXT PRIMARY KEY,code TEXT NOT NULL UNIQUE,created INTEGER NOT NULL)",
  "CREATE TABLE IF NOT EXISTS sms_sales_referrals(invitee_id TEXT PRIMARY KEY,inviter_id TEXT NOT NULL,code TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'pending',created INTEGER NOT NULL,qualified_at INTEGER,rewarded_at INTEGER,order_id TEXT)",
+ "CREATE TABLE IF NOT EXISTS sms_sales_gift_codes(id TEXT PRIMARY KEY,code TEXT NOT NULL UNIQUE,amount_toman INTEGER NOT NULL,max_uses INTEGER NOT NULL DEFAULT 0,per_user_limit INTEGER NOT NULL DEFAULT 1,expires_at INTEGER,enabled INTEGER NOT NULL DEFAULT 1,created INTEGER NOT NULL,updated INTEGER NOT NULL)",
+ "CREATE TABLE IF NOT EXISTS sms_sales_gift_redemptions(id TEXT PRIMARY KEY,gift_id TEXT NOT NULL,telegram_id TEXT NOT NULL,amount_toman INTEGER NOT NULL,created INTEGER NOT NULL)",
+ "CREATE INDEX IF NOT EXISTS idx_sms_sales_gift_usage ON sms_sales_gift_redemptions(gift_id,telegram_id)",
  "CREATE UNIQUE INDEX IF NOT EXISTS idx_sms_sales_wallet_authority ON sms_sales_wallet_topups(authority) WHERE authority IS NOT NULL",
  "CREATE INDEX IF NOT EXISTS idx_sms_sales_wallet_user ON sms_sales_wallet_ledger(telegram_id,created DESC)",
  "CREATE INDEX IF NOT EXISTS idx_sms_sales_topup_status ON sms_sales_wallet_topups(status,updated)",
@@ -280,7 +283,7 @@ async function salesEnsureSchema(e){
  if(!names.has("is_trial"))await e.DB.prepare("ALTER TABLE sms_sales_products ADD COLUMN is_trial INTEGER NOT NULL DEFAULT 0").run();
  await e.DB.prepare("CREATE TABLE IF NOT EXISTS sms_sales_categories(id TEXT PRIMARY KEY,title TEXT NOT NULL,description TEXT NOT NULL DEFAULT '',sort_order INTEGER NOT NULL DEFAULT 0,enabled INTEGER NOT NULL DEFAULT 1,created INTEGER NOT NULL,updated INTEGER NOT NULL)").run();
  await e.DB.prepare("CREATE TABLE IF NOT EXISTS sms_sales_trials(telegram_id TEXT PRIMARY KEY,order_id TEXT NOT NULL,created INTEGER NOT NULL)").run();
- await put(e,"sales_schema_version","4");
+ await put(e,"sales_schema_version","5");
 }
 function salesItems(raw){let d=raw;for(let i=0;i<7;i++){if(Array.isArray(d))return d;if(!d||typeof d!=="object")return [];for(const k of ["items","subscriptions","results","records","data"])if(Array.isArray(d[k]))return d[k];const k=["data","result","payload","response"].find(x=>d[x]&&typeof d[x]==="object");if(!k)break;d=d[k];}return d&&typeof d==="object"&&d.username?[d]:[];}
 function salesOne(raw){if(Array.isArray(raw))return raw[0]||null;if(!raw||typeof raw!=="object")return null;if(raw.username)return raw;for(const k of ["data","result","subscription"]){const v=raw[k];if(Array.isArray(v))return v[0]||null;if(v&&typeof v==="object")return salesOne(v);}return salesItems(raw)[0]||null;}
@@ -393,6 +396,21 @@ async function salesReserveCoupon(e,code,telegramId,baseAmount,orderId){
 }
 async function salesReleaseCoupon(e,orderId){await e.DB.prepare("UPDATE sms_sales_coupon_redemptions SET status='released' WHERE order_id=? AND status='reserved'").bind(String(orderId)).run();}
 async function salesRedeemCoupon(e,orderId){await e.DB.prepare("UPDATE sms_sales_coupon_redemptions SET status='redeemed',redeemed_at=? WHERE order_id=? AND status='reserved'").bind(Date.now(),String(orderId)).run();}
+
+async function salesRedeemGiftCode(e,chat,id,rawCode){
+ const code=String(rawCode||"").trim().toUpperCase();if(!/^[A-Z0-9_-]{3,32}$/.test(code))return salesSend(e,chat,"کد هدیه معتبر نیست. کد را با حروف انگلیسی و اعداد ارسال کنید.");
+ const gift=await e.DB.prepare("SELECT * FROM sms_sales_gift_codes WHERE code=? AND enabled=1").bind(code).first();
+ if(!gift)return salesSend(e,chat,"این کد هدیه وجود ندارد یا غیرفعال است.");
+ if(gift.expires_at&&Number(gift.expires_at)<=Date.now())return salesSend(e,chat,"مهلت استفاده از این کد هدیه به پایان رسیده است.");
+ const redemptionId=crypto.randomUUID(),now=Date.now(),reference="gift_code:"+redemptionId;
+ const batch=await e.DB.batch([
+  e.DB.prepare("INSERT INTO sms_sales_gift_redemptions(id,gift_id,telegram_id,amount_toman,created) SELECT ?,id,?,amount_toman,? FROM sms_sales_gift_codes WHERE id=? AND enabled=1 AND (expires_at IS NULL OR expires_at>?) AND (max_uses=0 OR (SELECT COUNT(*) FROM sms_sales_gift_redemptions r WHERE r.gift_id=sms_sales_gift_codes.id)<max_uses) AND (SELECT COUNT(*) FROM sms_sales_gift_redemptions r WHERE r.gift_id=sms_sales_gift_codes.id AND r.telegram_id=?)<per_user_limit").bind(redemptionId,String(id),now,gift.id,now,String(id)),
+  e.DB.prepare("INSERT OR IGNORE INTO sms_sales_wallet_ledger(id,telegram_id,amount_toman,kind,reference,description,created) SELECT ?,telegram_id,amount_toman,'gift_code',?,'اعتبار کد هدیه',? FROM sms_sales_gift_redemptions WHERE id=? AND NOT EXISTS(SELECT 1 FROM sms_sales_wallet_ledger WHERE reference=?)").bind(crypto.randomUUID(),reference,now,redemptionId,reference)
+ ]);
+ if(!batch[0]?.meta?.changes)return salesSend(e,chat,"ظرفیت این کد تکمیل شده یا قبلاً به سقف مجاز استفاده رسیده‌اید.");
+ const balance=await salesWalletBalance(e,id);await salesClearSession(e,id);
+ return salesSend(e,chat,"کد هدیه با موفقیت ثبت شد.\nاعتبار افزوده‌شده: "+salesMoney(gift.amount_toman)+" تومان\nموجودی جدید: "+salesMoney(balance)+" تومان",{inline_keyboard:[[{text:"کیف پول من",callback_data:"wallet"}],[{text:"خرید اشتراک",callback_data:"catalog"}]]});
+}
 async function salesEnsureReferralCode(e,id){
  let row=await e.DB.prepare("SELECT code FROM sms_sales_referral_codes WHERE telegram_id=?").bind(String(id)).first();if(row)return row.code;
  for(let n=0;n<4;n++){const code=crypto.randomUUID().replace(/-/g,"").slice(0,10).toUpperCase();await e.DB.prepare("INSERT OR IGNORE INTO sms_sales_referral_codes(telegram_id,code,created) VALUES (?,?,?)").bind(String(id),code,Date.now()).run();row=await e.DB.prepare("SELECT code FROM sms_sales_referral_codes WHERE telegram_id=?").bind(String(id)).first();if(row)return row.code;}
