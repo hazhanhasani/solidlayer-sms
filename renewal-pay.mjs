@@ -1,4 +1,4 @@
-import { PATTERN_DRAFTS } from './pattern-drafts.mjs';
+import { FARAZ_WEBSITE, PATTERN_DRAFTS } from './pattern-drafts.mjs';
 import { findSubscription, revision, validCustomerName } from './customer-admin.mjs';
 
 export const PRICE = 200000;
@@ -8,7 +8,7 @@ export const TEMPLATE = 'BlueVPN | بلو پنل\nلینک پرداخت تمدی
 export const REVIEW_TEMPLATE=PATTERN_DRAFTS.paid_renewal.text;
 export function renewalPatternDraft() {
   return {text:TEMPLATE,description:'BlueVPN - لینک اختصاصی پرداخت تمدید اشتراک موجود به شماره ثبت‌شده همان مشتری. لینک پویا فقط به درگاه CubePay می‌رود.',
-    share:0,website:'https://shop.bluepanel.sbs',category:3,vars:[{var:'link',length:250,type:'str'}]};
+    share:0,website:FARAZ_WEBSITE,category:3,vars:[{var:'link',length:250,type:'str'}]};
 }
 
 const TERM = 30 * 86400;
