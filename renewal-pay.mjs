@@ -1,4 +1,4 @@
-import { FARAZ_WEBSITE, PATTERN_DRAFTS } from './pattern-drafts.mjs';
+import { FARAZ_WEBSITE, PATTERN_DRAFTS, SMS_FOOTER } from './pattern-drafts.mjs';
 import { findSubscription, revision, validCustomerName } from './customer-admin.mjs';
 
 export const PRICE = 200000;
@@ -57,7 +57,9 @@ export function activeRenewalPattern(patterns) {
   const previous=exact(PREVIOUS_TEMPLATE);
   if(previous.length)return previous.length===1 ? previous[0] : null;
   const revised=exact(REVIEW_TEMPLATE);
-  return revised.length===1 ? revised[0] : null;
+  if(revised.length)return revised.length===1 ? revised[0] : null;
+  const beforeFooter=exact(REVIEW_TEMPLATE.slice(0,-(SMS_FOOTER.length+1)));
+  return beforeFooter.length===1 ? beforeFooter[0] : null;
 }
 export async function startRenewal({db, api, patterns, line, cube, send, formatPhone, f, now=Date.now()}) {
   const id = String(f.get('id')??''), username = String(f.get('username')??''), token = String(f.get('request_id')??'');

@@ -1,6 +1,7 @@
-export const DRAFT_REVISION = 'v3';
+export const DRAFT_REVISION = 'v4';
 export const FARAZ_WEBSITE = 'https://bot.blluepanel.ir';
-const draft=(label,body)=>Object.freeze({label,text:'بلو پنل\n'+body});
+export const SMS_FOOTER = new URL(FARAZ_WEBSITE).hostname;
+const draft=(label,body)=>Object.freeze({label,text:'بلو پنل\n'+body+'\n'+SMS_FOOTER});
 export const PATTERN_DRAFTS=Object.freeze({
   welcome:draft('ثبت اشتراک','اشتراک %username% ثبت شد. جزئیات را در حساب کاربری ببینید.'),
   activated:draft('فعال‌سازی اشتراک','اشتراک %username% فعال شد.'),
