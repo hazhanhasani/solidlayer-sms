@@ -12,6 +12,7 @@ test('all 14 drafts use Blue Panel customer copy and identify the real service t
   for(const key of keys){
     const p=patternSubmission(key);
     assert.match(p.text,/^بلو پنل\n/);
+    assert.equal(p.website,'https://bot.blluepanel.ir');
     assert.match(p.description,/BlueVPN \(سرویس VPN/);
     assert.ok(p.vars.length>=1);
   }
@@ -47,6 +48,7 @@ test('support page shows 14 drafts, rejects stale or unconfirmed posts and submi
     const html=await page.text();
     assert.equal([...html.matchAll(/name="draft" value="/g)].length,14);
     assert.doesNotMatch(html,/<option value="paid_renewal"/);
+    assert.match(html,/دامنهٔ ارسالی برای بررسی فراز: <bdi dir="ltr">bot\.blluepanel\.ir/);
     assert.equal(requests.length,0);
     const post=async(rev,confirm)=>worker.fetch(new Request(base+'/?page=support',{method:'POST',headers,body:new URLSearchParams({action:'support_register',draft:'paid_renewal',draft_revision:rev,confirm_review:confirm})}),env);
     await post('v2','1');await post(DRAFT_REVISION,'0');assert.equal(requests.length,0);

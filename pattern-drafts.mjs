@@ -1,4 +1,5 @@
 export const DRAFT_REVISION = 'v3';
+export const FARAZ_WEBSITE = 'https://bot.blluepanel.ir';
 const draft=(label,body)=>Object.freeze({label,text:'بلو پنل\n'+body});
 export const PATTERN_DRAFTS=Object.freeze({
   welcome:draft('ثبت اشتراک','اشتراک %username% ثبت شد. جزئیات را در حساب کاربری ببینید.'),
@@ -21,7 +22,7 @@ export function patternSubmission(key){
   if(!Object.hasOwn(PATTERN_DRAFTS,key))throw Error('پترن ناشناخته');
   const d=PATTERN_DRAFTS[key],payment=key==='paid_renewal';
   return {
-    text:d.text, share:0, website:payment?'https://shop.bluepanel.sbs':'https://bot.blluepanel.ir',
+    text:d.text, share:0, website:FARAZ_WEBSITE,
     description:'BlueVPN (سرویس VPN؛ نام پنل مشتری: بلو پنل) | '+d.label+' | پیام تراکنشی برای مشترک همان اشتراک، بدون ارسال تبلیغاتی.'+(payment?' لینک کامل فاکتور CubePay.':''),
     category:payment?3:255,
     vars:[...d.text.matchAll(/%([a-zA-Z_][a-zA-Z_0-9]*)%/g)].map(([,v])=>({var:v,length:({link:250,username:64})[v]??40,type:'str'}))
