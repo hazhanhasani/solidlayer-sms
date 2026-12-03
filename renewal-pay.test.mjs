@@ -2,7 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import worker from './worker.js';
-import { activeRenewalPattern, startRenewal, renewalCallback, renewalHistory, reconcileRenewals, TEMPLATE, QUOTA, PRICE } from './renewal-pay.mjs';
+import { activeRenewalPattern, renewalPatternDraft, startRenewal, renewalCallback, renewalHistory, reconcileRenewals, TEMPLATE, QUOTA, PRICE } from './renewal-pay.mjs';
 import { revision } from './customer-admin.mjs';
 
 const start = 1734000000000, sec = start / 1000, auth = 'f'.repeat(50), mobile = '09120000000';
@@ -88,4 +88,13 @@ test('quote stays fixed while CubePay supplies a higher final amount',async()=>{
  const s=fixture({charge:PRICE+77});await s.run(s.form());assert.equal(s.sms.length,1);
  assert.equal(s.payments[0][1].amount,PRICE*10);assert.equal((await s.history())[0].charge_rial,(PRICE+77)*10);
  await s.cb();assert.equal((await s.history())[0].state,'fulfilled');
+});
+
+test('Faraz draft uses the existing support style and reserves one URL variable',()=>{
+ const p=renewalPatternDraft();
+ assert.match(p.text,/^BlueVPN \| بلو پنل\n/);
+ assert.match(p.text,/%link%\nbot\.blluepanel\.ir$/);
+ assert.equal(p.category,3);
+ assert.deepEqual(p.vars,[{var:'link',length:250,type:'str'}]);
+ assert.equal(activeRenewalPattern([good]).code,'approved');
 });

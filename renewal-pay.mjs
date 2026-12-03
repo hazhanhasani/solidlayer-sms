@@ -2,7 +2,12 @@ import { findSubscription, revision, validCustomerName } from './customer-admin.
 
 export const PRICE = 200000;
 export const QUOTA = 1000 * 1073741824;
-export const TEMPLATE = 'بلو وی‌پی‌ان\nتمدید اشتراک یک‌ماهه (۱۰۰۰ گیگابایت)\nمبلغ اشتراک: ۲۰۰٬۰۰۰ تومان\nمبلغ نهایی در درگاه نمایش داده می‌شود.\nلینک پرداخت: %link%';
+const PREVIOUS_TEMPLATE = 'بلو وی‌پی‌ان\nتمدید اشتراک یک‌ماهه (۱۰۰۰ گیگابایت)\nمبلغ اشتراک: ۲۰۰٬۰۰۰ تومان\nمبلغ نهایی در درگاه نمایش داده می‌شود.\nلینک پرداخت: %link%';export const TEMPLATE = 'BlueVPN | بلو پنل\nلینک پرداخت تمدید ۳۰ روزه اشتراک (۱۰۰۰ گیگابایت)\nمبلغ اشتراک: ۲۰۰٬۰۰۰ تومان\nمبلغ نهایی در درگاه نمایش داده می‌شود.\n%link%\nbot.blluepanel.ir';
+export function renewalPatternDraft() {
+  return {text:TEMPLATE,description:'BlueVPN - لینک اختصاصی پرداخت تمدید اشتراک موجود به شماره ثبت‌شده همان مشتری. لینک پویا فقط به درگاه CubePay می‌رود.',
+    share:0,website:'https://shop.bluepanel.sbs',category:3,vars:[{var:'link',length:250,type:'str'}]};
+}
+
 const TERM = 30 * 86400;
 const CUBE = 'https://cubevps.ir';
 const CALLBACK = 'https://shop.bluepanel.sbs/cubepay/renewal';
@@ -43,8 +48,11 @@ function eligible(sub,id) {
   return sub && same(sub.id,id) && Number(sub.limit_usage) === QUOTA && expiry(sub);
 }
 export function activeRenewalPattern(patterns) {
-  const found = patterns.filter(p=>p.status==='active' && /^[A-Za-z0-9_-]{1,80}$/.test(p.code) && norm(p.text)===norm(TEMPLATE));
-  return found.length === 1 ? found[0] : null;
+  const exact = template=>patterns.filter(p=>p.status==='active' && /^[A-Za-z0-9_-]{1,80}$/.test(p.code) && norm(p.text)===norm(template));
+  const preferred=exact(TEMPLATE);
+  if(preferred.length)return preferred.length===1 ? preferred[0] : null;
+  const previous=exact(PREVIOUS_TEMPLATE);
+  return previous.length===1 ? previous[0] : null;
 }
 export async function startRenewal({db, api, patterns, line, cube, send, formatPhone, f, now=Date.now()}) {
   const id = String(f.get('id')??''), username = String(f.get('username')??''), token = String(f.get('request_id')??'');
