@@ -1,8 +1,11 @@
+import { PATTERN_DRAFTS } from './pattern-drafts.mjs';
 import { findSubscription, revision, validCustomerName } from './customer-admin.mjs';
 
 export const PRICE = 200000;
 export const QUOTA = 1000 * 1073741824;
-const PREVIOUS_TEMPLATE = 'بلو وی‌پی‌ان\nتمدید اشتراک یک‌ماهه (۱۰۰۰ گیگابایت)\nمبلغ اشتراک: ۲۰۰٬۰۰۰ تومان\nمبلغ نهایی در درگاه نمایش داده می‌شود.\nلینک پرداخت: %link%';export const TEMPLATE = 'BlueVPN | بلو پنل\nلینک پرداخت تمدید ۳۰ روزه اشتراک (۱۰۰۰ گیگابایت)\nمبلغ اشتراک: ۲۰۰٬۰۰۰ تومان\nمبلغ نهایی در درگاه نمایش داده می‌شود.\n%link%\nbot.blluepanel.ir';
+const PREVIOUS_TEMPLATE = 'بلو وی‌پی‌ان\nتمدید اشتراک یک‌ماهه (۱۰۰۰ گیگابایت)\nمبلغ اشتراک: ۲۰۰٬۰۰۰ تومان\nمبلغ نهایی در درگاه نمایش داده می‌شود.\nلینک پرداخت: %link%';
+export const TEMPLATE = 'BlueVPN | بلو پنل\nلینک پرداخت تمدید ۳۰ روزه اشتراک (۱۰۰۰ گیگابایت)\nمبلغ اشتراک: ۲۰۰٬۰۰۰ تومان\nمبلغ نهایی در درگاه نمایش داده می‌شود.\n%link%\nbot.blluepanel.ir';
+export const REVIEW_TEMPLATE=PATTERN_DRAFTS.paid_renewal.text;
 export function renewalPatternDraft() {
   return {text:TEMPLATE,description:'BlueVPN - لینک اختصاصی پرداخت تمدید اشتراک موجود به شماره ثبت‌شده همان مشتری. لینک پویا فقط به درگاه CubePay می‌رود.',
     share:0,website:'https://shop.bluepanel.sbs',category:3,vars:[{var:'link',length:250,type:'str'}]};
@@ -52,7 +55,9 @@ export function activeRenewalPattern(patterns) {
   const preferred=exact(TEMPLATE);
   if(preferred.length)return preferred.length===1 ? preferred[0] : null;
   const previous=exact(PREVIOUS_TEMPLATE);
-  return previous.length===1 ? previous[0] : null;
+  if(previous.length)return previous.length===1 ? previous[0] : null;
+  const revised=exact(REVIEW_TEMPLATE);
+  return revised.length===1 ? revised[0] : null;
 }
 export async function startRenewal({db, api, patterns, line, cube, send, formatPhone, f, now=Date.now()}) {
   const id = String(f.get('id')??''), username = String(f.get('username')??''), token = String(f.get('request_id')??'');
