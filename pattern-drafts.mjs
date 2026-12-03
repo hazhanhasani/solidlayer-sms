@@ -23,7 +23,7 @@ export function patternSubmission(key){
   if(!Object.hasOwn(PATTERN_DRAFTS,key))throw Error('پترن ناشناخته');
   const d=PATTERN_DRAFTS[key],payment=key==='paid_renewal';
   return {
-    text:d.text, share:0, website:FARAZ_WEBSITE,
+    text:d.text, share:0, website:SMS_FOOTER,
     description:'BlueVPN (سرویس VPN؛ نام پنل مشتری: بلو پنل) | '+d.label+' | پیام تراکنشی برای مشترک همان اشتراک، بدون ارسال تبلیغاتی.'+(payment?' لینک کامل فاکتور CubePay.':''),
     category:payment?3:255,
     vars:[...d.text.matchAll(/%([a-zA-Z_][a-zA-Z_0-9]*)%/g)].map(([,v])=>({var:v,length:({link:250,username:64})[v]??40,type:'str'}))

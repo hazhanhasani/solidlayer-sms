@@ -13,7 +13,7 @@ test('all 14 drafts use Blue Panel customer copy and identify the real service t
     const p=patternSubmission(key);
     assert.match(p.text,/^بلو پنل\n/);
     assert.equal(p.text.split('\n').at(-1),'bot.blluepanel.ir');
-    assert.equal(p.website,'https://bot.blluepanel.ir');
+    assert.equal(p.website,'bot.blluepanel.ir');
     assert.match(p.description,/BlueVPN \(سرویس VPN/);
     assert.ok(p.vars.length>=1);
   }
