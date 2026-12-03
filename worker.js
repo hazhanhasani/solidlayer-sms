@@ -1,3 +1,4 @@
+import { startRenewal, renewalCallback, reconcileRenewals, renewalHistory, TEMPLATE as RENEW_SMS_TEMPLATE, QUOTA as RENEW_QUOTA } from './renewal-pay.mjs';
 import { customerViewStyles, customerViews, pickCustomerStatus, pickCustomerView, customerUrl, renderCustomerList } from "./customer-ui.mjs";
 import { customerRequest, findSubscription, listServices, mutateCustomer, revision, validCustomerName } from "./customer-admin.mjs";
 import { deliveryFilters, deliveryHref, loadDelivery, deliveryCsv, smsStatuses, smsPeriods } from "./sms-delivery.mjs";
@@ -635,12 +636,29 @@ async function salesReconcileOrders(e){try{await salesEnsureSchema(e);const now=
 async function salesReconcileWalletTopups(e){try{await salesEnsureSchema(e);const now=Date.now();await e.DB.prepare("UPDATE sms_sales_wallet_topups SET status='pending',updated=? WHERE status='verifying' AND updated<?").bind(now,now-120000).run();await e.DB.prepare("UPDATE sms_sales_wallet_topups SET status='payment_error',last_error='ساخت فاکتور نیمه‌کاره ماند؛ امکان تلاش مجدد وجود دارد',updated=? WHERE status='creating_payment' AND updated<?").bind(now,now-120000).run();const rows=(await e.DB.prepare("SELECT * FROM sms_sales_wallet_topups WHERE status='pending' AND updated<? ORDER BY created LIMIT 5").bind(now-120000).all()).results;for(const row of rows)await salesVerifyWalletTopup(e,row);}catch(err){console.error("Wallet top-up reconciliation failed:",String(err.message||err).slice(0,180));}}
 async function salesReconcileReferrals(e){try{if((await get(e,"sales_referral_enabled"))!=="1")return;const rows=(await e.DB.prepare("SELECT r.invitee_id,o.id,o.telegram_id,o.chat_id,o.product_snapshot FROM sms_sales_referrals r JOIN sms_sales_orders o ON o.telegram_id=r.invitee_id WHERE r.status='pending' AND o.status='fulfilled' AND o.id=(SELECT x.id FROM sms_sales_orders x WHERE x.telegram_id=r.invitee_id AND x.status='fulfilled' AND COALESCE(json_extract(x.product_snapshot,'$.is_trial'),0)=0 ORDER BY x.delivered_at LIMIT 1) ORDER BY o.delivered_at LIMIT 10").all()).results;for(const row of rows){let p={};try{p=JSON.parse(row.product_snapshot||"{}");}catch{}await salesRewardReferral(e,row,p);}}catch(err){console.error("Referral reconciliation failed:",String(err.message||err).slice(0,180));}}
 const headers={"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'"};
-export default {async scheduled(c,e,ctx){ctx.waitUntil(sync(e));ctx.waitUntil(salesReconcileOrders(e));ctx.waitUntil(salesReconcileWalletTopups(e));ctx.waitUntil(salesReconcileReferrals(e));},async fetch(r,e){
-const requestUrl=new URL(r.url),publicPath=requestUrl.pathname;if(requestUrl.hostname==="shop.bluepanel.sbs"||requestUrl.hostname==="shop.blluepanel.ir"){if(publicPath==="/bluevpn"||publicPath==="/")return blueMiniPage(r);if(publicPath==="/bluevpn/api")return blueMiniData(r,e);return new Response("Not Found",{status:404,headers:{"Cache-Control":"no-store"}});}if(publicPath==="/telegram/sales/webhook")return salesTelegramWebhook(r,e);if(publicPath==="/cubepay/callback")return salesCubePayCallback(r,e);if(publicPath==="/bluevpn")return blueMiniPage(r);if(publicPath==="/bluevpn/api")return blueMiniData(r,e);
+const renewalDeps=e=>({db:e.DB,api:(...a)=>customerRequest(e.SOLIDLAYER_API_KEY,...a),cube:(...a)=>salesCubePayCall(e,...a)});
+const renewalStates={creating:"در حال ساخت",invoice_review:"فاکتور نیازمند بررسی",invoice_rejected:"فاکتور رد شد",price_review:"مبلغ یا محیط پرداخت تأیید نشد",pending:"در انتظار پرداخت",verifying:"در حال استعلام",verify_review:"پرداخت نیازمند بررسی",expired:"منقضی یا لغوشده",paid:"پرداخت تأیید شد",applying:"در حال تمدید",fulfillment_review:"تمدید نیازمند بررسی",fulfilled:"تمدید شد"};
+const renewalSmsStates={not_sent:"ارسال نشده",sending:"در حال ارسال",accepted:"پذیرفته‌شده توسط فراز",review:"ارسال نیازمند بررسی"};
+export default {async scheduled(c,e,ctx){ctx.waitUntil(sync(e));ctx.waitUntil(salesReconcileOrders(e));ctx.waitUntil(salesReconcileWalletTopups(e));ctx.waitUntil(salesReconcileReferrals(e));if(e.CUBEPAY_API_TOKEN&&e.SOLIDLAYER_API_KEY)ctx.waitUntil(reconcileRenewals(renewalDeps(e)).catch(()=>console.error("Paid renewal reconciliation failed")));},async fetch(r,e){
+const requestUrl=new URL(r.url),publicPath=requestUrl.pathname;if(publicPath==="/cubepay/renewal"&&requestUrl.hostname==="shop.bluepanel.sbs"){
+  if(!e.CUBEPAY_API_TOKEN||!e.SOLIDLAYER_API_KEY)return new Response("Not available",{status:503,headers:{"Cache-Control":"no-store"}});
+  try{return await renewalCallback({...renewalDeps(e),request:r});}catch{return new Response("در حال حاضر وضعیت پرداخت قابل بررسی نیست.",{status:503,headers:{"Cache-Control":"no-store"}});}
+}if(requestUrl.hostname==="shop.bluepanel.sbs"||requestUrl.hostname==="shop.blluepanel.ir"){if(publicPath==="/bluevpn"||publicPath==="/")return blueMiniPage(r);if(publicPath==="/bluevpn/api")return blueMiniData(r,e);return new Response("Not Found",{status:404,headers:{"Cache-Control":"no-store"}});}if(publicPath==="/telegram/sales/webhook")return salesTelegramWebhook(r,e);if(publicPath==="/cubepay/callback")return salesCubePayCallback(r,e);if(publicPath==="/bluevpn")return blueMiniPage(r);if(publicPath==="/bluevpn/api")return blueMiniData(r,e);
 if(!e.ADMIN_PASSWORD)return new Response("Set ADMIN_PASSWORD in Worker secrets",{status:503});
 const auth=r.headers.get("Authorization");let ok=false;try{ok=atob(auth?.split(" ")[1]||"")==="admin:"+e.ADMIN_PASSWORD;}catch{}
 if(!ok)return new Response("Authentication required",{status:401,headers:{"WWW-Authenticate":'Basic realm="SolidLayer SMS", charset="UTF-8"',"Cache-Control":"no-store"}});const otp=await twoFactor(r,e);if(otp)return otp;
-if(r.method==="POST"){if(r.headers.get("Origin")!==new URL(r.url).origin)return new Response("Forbidden",{status:403});const f=await r.formData();const op=String(f.get("action"));if(/^customer_(create|edit|renew|delete)$/.test(op)){
+if(r.method==="POST"){if(r.headers.get("Origin")!==new URL(r.url).origin)return new Response("Forbidden",{status:403});const f=await r.formData();const op=String(f.get("action"));if(op==="customer_paid_renew"){
+  let message="برای تمدید پیامکی، اتصال فراز و CubePay و ورود دومرحله‌ای لازم است.";
+  if(e.ADMIN_TOTP_SECRET&&e.SOLIDLAYER_API_KEY&&e.FARAZ_API_KEY&&e.CUBEPAY_API_TOKEN&&!String(e.CUBEPAY_API_TOKEN).startsWith("test_")){
+    try{message=await startRenewal({...renewalDeps(e),f,line:await get(e,"faraz_line"),patterns:async()=>(await rawPatterns(e)).patterns,formatPhone:phone,send:body=>faraz(e,"/ws/v1/sms/pattern",body)});}
+    catch{message="عملیات تأیید نشد؛ قبل از تکرار، وضعیت فاکتور را بررسی کنید.";}
+  }
+  const cid=String(f.get("id")||"");
+  await put(e,"customer_paid_renew_result",JSON.stringify({id:cid,message,at:Date.now()}));
+  const next=new URL("/?page=customers&view=renew&payment_result=1",requestUrl);
+  if(/^\d{1,18}$/.test(cid))next.searchParams.set("customer",cid);
+  return Response.redirect(next,303);
+}if(/^customer_(create|edit|renew|delete)$/.test(op)){
   let out;
   if(!e.ADMIN_TOTP_SECRET||!e.SOLIDLAYER_API_KEY)out={type:"bad",message:"برای تغییر اشتراک، کلید پنل و ورود دومرحله‌ای مدیر باید فعال باشند."};
   else try{out=await mutateCustomer({db:e.DB,api:(...args)=>customerRequest(e.SOLIDLAYER_API_KEY,...args),action:op.slice(9),f});}
@@ -779,6 +797,21 @@ const customerSection=page==="customers"?await (async()=>{
   const common='<input type="hidden" name="request_id" value="'+esc(crypto.randomUUID())+'"><input type="hidden" name="id" value="'+esc(current.id)+'"><input type="hidden" name="username" value="'+esc(current.username)+'"><input type="hidden" name="revision" value="'+esc(revision(live))+'">';
   let detail;
   if(view==="renew") detail='<h3>تمدید اعتبار</h3><p>روزهای تمدید به اعتبار باقی‌مانده اضافه می‌شوند؛ اگر منقضی شده، از امروز حساب می‌شوند. حجم و مصرف تغییر نمی‌کند.</p>'+form(common+grid(input("روز تمدید","days",'type="number" min="1" max="3650" value="30" required',true))+action("customer_renew","تمدید اشتراک","primary"),formClass);
+  if(view==="renew"){
+    const cfg=Boolean(e.CUBEPAY_API_TOKEN&&!String(e.CUBEPAY_API_TOKEN).startsWith("test_")&&e.FARAZ_API_KEY&&val("faraz_line"));
+    const eligible=Number(live.limit_usage)===RENEW_QUOTA && Number(live.limit_expire)>0 && Boolean(phone(live.phone));
+    const previous=parse("customer_paid_renew_result",null);
+    const paymentFlash=qs.get("payment_result")==="1"&&previous?.id===current.id&&previous.at>Date.now()-300000?notice(previous.message,"neutral"):"";
+    let history;
+    try{history=await renewalHistory(e.DB,current.id);}catch{history=null;}
+    const open=history?.some(h=>!["fulfilled","expired","invoice_rejected"].includes(h.state));
+    const canSend=cfg&&eligible&&history&&!open;
+    const hint=!cfg?"خط فراز و کلید واقعی CubePay باید تنظیم باشند.":!eligible?"این گزینه فقط برای اشتراک ۱۰۰۰ گیگابایتی با تاریخ اعتبار و موبایل معتبر است.":!history?"وضعیت فاکتورهای قبلی قابل بررسی نیست.":open?"یک فاکتور باز یا نیازمند بررسی وجود دارد؛ فاکتور تازه ساخته نمی‌شود.":"قبل از ساخت فاکتور، پترن فعال بررسی می‌شود.";
+    const ledger=history?.length?'<div class="tablewrap"><table><thead><tr><th>زمان</th><th>وضعیت فاکتور</th><th>مبلغ درگاه</th><th>پیامک</th><th>شناسه پیگیری</th></tr></thead><tbody>'+history.map(h=>'<tr><td>'+esc(date(h.created))+'</td><td>'+esc(renewalStates[h.state]||"نامشخص")+'</td><td>'+(h.charge_rial?esc(num(h.charge_rial/10))+" تومان":"—")+'</td><td>'+esc(renewalSmsStates[h.sms_state]||"نامشخص")+'</td><td><bdi>'+esc(h.receipt||h.id)+'</bdi></td></tr>').join("")+'</tbody></table></div>':"";
+    detail+='<hr><h3>لینک پرداخت تمدید با پیامک فراز</h3><p>۳۰ روز · ۱۰۰۰ گیگابایت · ۲۰۰٬۰۰۰ تومان قیمت اشتراک. مبلغ نهایی درگاه ممکن است متفاوت باشد. حجم و مصرف فعلی تغییر نمی‌کند.</p><p>'+esc(hint)+'</p>'+paymentFlash+
+      (canSend?form(common+'<label class="switchline"><input type="checkbox" name="confirm_send" value="1" required> ساخت فاکتور واقعی و ارسال فقط به '+esc(phone(live.phone))+' را تأیید می‌کنم. ساخت فاکتور ممکن است برای فروشگاه کارمزد داشته باشد.</label>'+action("customer_paid_renew","ساخت فاکتور و ارسال پیامک","primary"),formClass):"")+
+      '<details class="cms-history"><summary>متن پترن مورد نیاز در فراز</summary><p class="preview">'+esc(RENEW_SMS_TEMPLATE)+'</p><p>متغیر متنی link باید URL کامل CubePay را بپذیرد. ثبت و تأیید الگو در فراز جداگانه انجام می‌شود.</p></details>'+ledger;
+  }
   else if(view==="edit") detail='<h3>ویرایش مشخصات</h3><p>فیلد خالی یعنی مقدار قبلی حفظ شود.</p>'+form(common+grid(
     input("موبایل جدید","phone",'dir="ltr" type="tel" placeholder="'+esc(current.mobile||"شمارهٔ جدید")+'"')+
     input("حجم جدید (گیگابایت)","quota",'type="number" min="0" max="10000" placeholder="صفر = نامحدود"')+

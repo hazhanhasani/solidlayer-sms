@@ -1,0 +1,91 @@
+import { DatabaseSync } from 'node:sqlite';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import worker from './worker.js';
+import { activeRenewalPattern, startRenewal, renewalCallback, renewalHistory, reconcileRenewals, TEMPLATE, QUOTA, PRICE } from './renewal-pay.mjs';
+import { revision } from './customer-admin.mjs';
+
+const start = 1734000000000, sec = start / 1000, auth = 'f'.repeat(50), mobile = '09120000000';
+const good = {code:'approved',text:TEMPLATE,status:'active'};
+function fixture({patterns=[good], charge=PRICE, sandbox=false, linkOrigin='https://cubevps.ir', noChange=false, smsFails=false, mismatch=false}={}) {
+  const sql = new DatabaseSync(':memory:');
+  const db = {prepare(s){const bind=(...args)=>({
+    run:async()=>({meta:sql.prepare(s).run(...args)}),first:async()=>sql.prepare(s).get(...args),
+    all:async()=>({results:sql.prepare(s).all(...args)})
+  });return {...bind(),bind};},batch:async xs=>Promise.all(xs.map(x=>x.run()))};
+  let saved, sub={id:58,username:'alpha',phone:mobile,limit_expire:sec+86400,limit_usage:QUOTA,total_usage:47};
+  const puts=[], payments=[], sms=[];
+  const cube=async(path,payload)=>{
+    payments.push([path,payload]);
+    if(path.includes('create')) {
+      saved=payload.order_id;
+      return {ok:true,status:200,data:{success:true,authority:auth,payment_link:linkOrigin+'/smspay/pay.php?authority='+auth,pay_amount:charge*10,pay_amount_toman:charge,is_test:sandbox}};
+    }
+    assert.equal(payload.authority,auth);
+    return {ok:true,status:200,data:{success:true,order_id:saved,amount:mismatch ? 10 : PRICE*10}};
+  };
+  const api=async(path,method,payload)=>{
+    if(!method)return {items:[sub]};
+    puts.push([path,method,payload]);
+    if(!noChange)sub={...sub,limit_expire:payload.limit_expire};
+    if(noChange)throw Error('timeout');
+  };
+  const send=async body=>{sms.push(body);if(smsFails)throw Error('timeout');return 1234;};
+  const form=(more={})=>new URLSearchParams({id:String(sub.id),username:sub.username,revision:revision(sub),request_id:crypto.randomUUID(),confirm_send:'1',...more});
+  const run=f=>startRenewal({db,api,cube,send,f,formatPhone:x=>x,line:'50001234',patterns:async()=>patterns,now:start});
+  const cb=(query='authority='+auth,now=start+60000)=>renewalCallback({db,api,cube,request:new Request('https://shop.bluepanel.sbs/cubepay/renewal?'+query),now});
+  return {run,cb,form,puts,payments,sms,db,cube,api,current:()=>sub,history:()=>renewalHistory(db,'58')};
+}
+test('checks exactly one active approved link template before billing',async()=>{
+  for(const p of [[],[{...good,status:'pending'}],[good,{...good,code:'other'}],[{...good,text:TEMPLATE.replace('%link%','%code%')}]]) {
+    const s=fixture({patterns:p});assert.match(await s.run(s.form()),/پترن/);assert.equal(s.payments.length,0);
+  }
+  assert.equal(activeRenewalPattern([{...good,text:TEMPLATE.replaceAll('\n','\r\n')}]).code,'approved');
+});
+test('paid callback extends exactly 30 days once, keeps quota and consumption, and binds fixed price and SMS number',async()=>{
+  const s=fixture();const f=s.form();
+  await Promise.all([s.run(f),s.run(f),s.run(s.form())]);
+  assert.equal(s.payments.length,1);assert.equal(s.sms.length,1);
+  const [[,p]]=s.payments;
+  assert.equal(p.amount,2000000);assert.equal(p.ttl_minutes,30);
+  assert.equal(p.callback_url,'https://shop.bluepanel.sbs/cubepay/renewal');
+  assert.equal(s.sms[0].attributes.link,'https://cubevps.ir/smspay/pay.php?authority='+auth);
+  assert.equal(s.sms[0].recipient,mobile);
+  assert.equal((await s.cb('authority='+auth+'&order_id=renew-'+'0'.repeat(32))).status,404);
+  assert.equal(s.puts.length,0);
+  await Promise.all([s.cb(),s.cb()]);await s.cb();
+  assert.equal(s.puts.length,1);assert.equal(s.payments.length,2);
+  assert.deepEqual([s.current().limit_expire,s.current().limit_usage,s.current().total_usage],[sec+31*86400,QUOTA,47]);
+  assert.equal((await s.history())[0].state,'fulfilled');
+});
+test('rejects below-price totals, unsafe destination, and test invoices',async()=>{
+  for(const cfg of [{charge:PRICE-71},{sandbox:true},{linkOrigin:'https://cubevps.ir.example.org'}]) {
+    const s=fixture(cfg);await s.run(s.form());assert.equal(s.sms.length,0);await s.cb();
+    assert.equal(s.puts.length,0);assert.equal(s.payments.length,1);
+  }
+});
+test('unverified callback amount does not touch subscriptions',async()=>{
+  const s=fixture({mismatch:true});await s.run(s.form());await s.cb();
+  assert.equal(s.puts.length,0);assert.equal((await s.history())[0].state,'verify_review');
+});
+test('ambiguous SMS and subscription PUT never resend or reapply',async()=>{
+  const s=fixture({noChange:true,smsFails:true});await s.run(s.form());await s.run(s.form());await s.cb();
+  await reconcileRenewals({db:s.db,api:s.api,cube:s.cube,now:start+300000});
+  await s.cb();
+  assert.equal(s.sms.length,1);assert.equal(s.puts.length,1);
+  assert.equal((await s.history())[0].state,'fulfillment_review');
+});
+test('Worker public shop routes the renewal callback but does not expose admin',async()=>{
+  const env={CUBEPAY_API_TOKEN:'fixture',SOLIDLAYER_API_KEY:'fixture'};
+  assert.equal((await worker.fetch(new Request('https://shop.bluepanel.sbs/cubepay/renewal'),env)).status,400);
+  assert.equal((await worker.fetch(new Request('https://shop.bluepanel.sbs/cubepay/renewal',{method:'PUT'}),env)).status,405);
+  assert.equal((await worker.fetch(new Request('https://shop.blluepanel.ir/cubepay/renewal'),env)).status,404);
+  assert.equal((await worker.fetch(new Request('https://shop.bluepanel.sbs/?page=customers'),env)).status,200);
+  assert.equal((await worker.fetch(new Request('https://solidlayer.example/?page=customers',{method:'POST',body:'action=customer_paid_renew'}),{...env,ADMIN_PASSWORD:'fixture'})).status,401);
+});
+
+test('quote stays fixed while CubePay supplies a higher final amount',async()=>{
+ const s=fixture({charge:PRICE+77});await s.run(s.form());assert.equal(s.sms.length,1);
+ assert.equal(s.payments[0][1].amount,PRICE*10);assert.equal((await s.history())[0].charge_rial,(PRICE+77)*10);
+ await s.cb();assert.equal((await s.history())[0].state,'fulfilled');
+});
