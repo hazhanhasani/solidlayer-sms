@@ -4,7 +4,7 @@
   "min_php": "8.1.0",
   "branch": "main",
   "files": {
-    "app.php": "43fa9ee25da0f517f0ab1f7e3390e5c6d730c4d03ea9b785f2dbf5ffbc64b422",
+    "app.php": "fbb9b299bfa454c0185f433edcfa6b874c49fb9ab7a7f609c743af464f83524a",
     "api.php": "f36f293299ab620dfa3a6be60fe0c028d96bbeaa7f81c5ebf8aa2bef36d229d2",
     "bootstrap.php": "59b2571b3587af35ea66517379a33d29282577b25081545e1ca91462bb809dbd",
     "style.css": "0f017f728a09f6939992bfcd597461d72832eca1d6e989bb53430e12f6f3b04a",
