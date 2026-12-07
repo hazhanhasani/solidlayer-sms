@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.7
+- Install the cPanel CLI-only cron runner through the six-file updater manifest.
+- Detect the actual PHP CLI binary and panel path, and generate the matching one-minute Cron Jobs command.
+- Report the latest private cron heartbeat and queue/device health in the dashboard.
+- Expire stale queued jobs and mark timed-out claims as uncertain; do not automatically resend uncertain SMS jobs.
+- Keep SMS delivery on the Android SIM gateway; Cron performs maintenance and monitoring only.
+
 ## 1.0.6
 - Add a compatibility bridge for older five-file cPanel updaters.
 - Accept both the legacy five-file manifest and the current six-file manifest.
