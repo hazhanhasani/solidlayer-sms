@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.8
+- Add cron-driven automatic GitHub update checks and installation (default enabled; configurable interval).
+- Verify manifest structure, SHA-256 for every file, and PHP syntax before replacement.
+- Keep timestamped backups, atomic writes, rollback on failure, and private update status history.
+- Expand SIM templates to all 8 subscription events, 5 support/incident events, and paid-renewal payment links.
+- Remove the legacy customer-panel hostname from all outgoing SMS drafts and sanitize previously stored templates.
+- Route manual SIM support messages through the same editable, enabled/disabled SIM templates.
+
 ## 1.0.7
 - Install the cPanel CLI-only cron runner through the six-file updater manifest.
 - Detect the actual PHP CLI binary and panel path, and generate the matching one-minute Cron Jobs command.

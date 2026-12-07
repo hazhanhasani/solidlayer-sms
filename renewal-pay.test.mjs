@@ -94,7 +94,9 @@ test('quote stays fixed while CubePay supplies a higher final amount',async()=>{
 test('Faraz draft uses the existing support style and reserves one URL variable',()=>{
  const p=renewalPatternDraft();
  assert.match(p.text,/^BlueVPN \| بلو پنل\n/);
- assert.match(p.text,/%link%\nbot\.blluepanel\.ir$/);
+ assert.match(p.text,/%link%$/);
+ assert.doesNotMatch(p.text,/bot\.blluepanel\.ir/i);
+ assert.equal(p.website,'shop.bluepanel.sbs');
  assert.equal(p.category,3);
  assert.deepEqual(p.vars,[{var:'link',length:250,type:'str'}]);
  assert.equal(activeRenewalPattern([good]).code,'approved');

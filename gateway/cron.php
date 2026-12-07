@@ -99,9 +99,20 @@ try {
         ];
     });
 
+    $autoUpdate = ['status' => 'not_run'];
+    try {
+        require_once __DIR__ . '/update.php';
+        $autoUpdate = $GLOBALS['solidlayer_update_result'] ?? $autoUpdate;
+    } catch (Throwable $updateError) {
+        $autoUpdate = ['status' => 'error', 'error' => substr($updateError->getMessage(), 0, 180)];
+    }
+
     $writeLog([
         'time_utc' => gmdate(DATE_ATOM, $now),
         'result' => 'ok',
+        'auto_update_status' => $autoUpdate['status'] ?? 'unknown',
+        'auto_update_version' => $autoUpdate['version'] ?? $autoUpdate['latest'] ?? null,
+        'auto_update_error' => $autoUpdate['error'] ?? null,
         'gateway_enabled' => $stats['gateway_enabled'],
         'online_devices' => $stats['online_devices'],
         'queued_expired_this_run' => $expiredQueued,
