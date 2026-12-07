@@ -31,13 +31,15 @@ export async function renewalSchema(db) {
     db.prepare(`CREATE TABLE IF NOT EXISTS sms_paid_renewals(
       id TEXT PRIMARY KEY, request_id TEXT NOT NULL UNIQUE, subscription_id TEXT NOT NULL, username TEXT NOT NULL,
       authority TEXT UNIQUE, state TEXT NOT NULL, sms_state TEXT NOT NULL DEFAULT 'not_sent', receipt TEXT,
-      base_expiry INTEGER, target_expiry INTEGER, charge_rial INTEGER, created INTEGER NOT NULL, updated INTEGER NOT NULL)`),
+      base_expiry INTEGER, target_expiry INTEGER, charge_rial INTEGER, created INTEGER NOT NULL, updated INTEGER NOT NULL, sms_checked INTEGER)`),
     db.prepare(`CREATE UNIQUE INDEX IF NOT EXISTS sms_paid_renewal_open ON sms_paid_renewals(subscription_id)
       WHERE state NOT IN ('fulfilled','expired','invoice_rejected')`),
     db.prepare('CREATE INDEX IF NOT EXISTS sms_paid_renewal_recent ON sms_paid_renewals(subscription_id,created DESC)'),
     db.prepare('CREATE TABLE IF NOT EXISTS sms_admin_customer_ops (request_id TEXT PRIMARY KEY, username TEXT NOT NULL, action TEXT NOT NULL, state TEXT NOT NULL, started INTEGER NOT NULL)'),
     db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS sms_admin_customer_lock ON sms_admin_customer_ops(username) WHERE state='processing'")
   ]);
+  const columns=(await db.prepare("PRAGMA table_info(sms_paid_renewals)").all()).results||[];
+  if(!columns.some(c=>c.name==="sms_checked")){try{await db.prepare("ALTER TABLE sms_paid_renewals ADD COLUMN sms_checked INTEGER").run();}catch(e){if(!/duplicate column/i.test(String(e?.message||e)))throw e;}}
 }
 export async function renewalHistory(db, id) {
   await renewalSchema(db);
