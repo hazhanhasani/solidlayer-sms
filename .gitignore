@@ -1,0 +1,9 @@
+*.jks
+*.keystore
+*.apk
+/android/project/
+/android/**/build/
+/gateway/private/config.php
+/gateway/private/version.json
+/gateway/private/install.lock
+/gateway/private/backups/*
