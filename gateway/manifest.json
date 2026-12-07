@@ -1,15 +1,15 @@
 {
   "product": "SolidLayer SIM Gateway",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "min_php": "8.1.0",
   "branch": "main",
   "files": {
-    "app.php": "fbb9b299bfa454c0185f433edcfa6b874c49fb9ab7a7f609c743af464f83524a",
-    "api.php": "f36f293299ab620dfa3a6be60fe0c028d96bbeaa7f81c5ebf8aa2bef36d229d2",
-    "bootstrap.php": "bdb5897e51a2651c1e87a1f9f0ab241c4abe9bef67a1217a1fa786e4649c8527",
-    "cron.php": "be92acba92049f767e11b71ce0da845d89c85bd8d4f3874a12cc69a3da23dd95",
-    "style.css": "0f017f728a09f6939992bfcd597461d72832eca1d6e989bb53430e12f6f3b04a",
-    "update.php": "2709cc9e3e67b074d0d61519c65f8bada9b7ac9b28307475aec6fc3dfa2ca624"
+    "app.php": "7a77190d4400cedbca7b538cd32f0acb716718b8695331d7cf45d765fedd36ad",
+    "api.php": "7e70124547c2d45b37011a0326b8f51aae70a2c1a60825ea22a11bb1bb361201",
+    "bootstrap.php": "14da853e0916f1f08060519a58f1e9b9b974a2b7962dc5eff5a8844cd5532128",
+    "cron.php": "70826b0762ebe9cada59e92c83173b41ba43a95be3ec2893904ec63c19bc4438",
+    "style.css": "f2e7454d2ad6914d237f20660e33924a46191bc0d1eb5dcffe167719901f5f49",
+    "update.php": "2e74626c898ca13a6b7ac2a268682c5cddd098f12bad6e2058c84f849a5a6f11"
   },
-  "release_notes": "نسخه ۱.۰.۴: افزودن کرون‌جاب امن cPanel برای پاک‌سازی صف منقضی، تشخیص درخواست‌های claimشده با مهلت تمام‌شده، پایش گوشی آنلاین و گزارش خصوصی؛ به‌روزرسانی خودکار همراه با پشتیبان‌گیری و بازگشت امن فایل جدید."
+  "release_notes": "نسخه ۱.۰.۵: تشخیص خودکار مسیر PHP CLI و فایل Cron در cPanel، تولید دستور دقیق و نمایش آخرین اجرای موفق در داشبورد؛ اصلاح پیکربندی سرویس Foreground اندروید برای راه‌اندازی خودکار پس از Restart در Android 14+."
 }
