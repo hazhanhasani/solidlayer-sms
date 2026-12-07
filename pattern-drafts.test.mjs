@@ -118,6 +118,6 @@ test('SIM support sends the editable stored template and migrates legacy message
     assert.equal(sent[0].message,'بلو پنل\nدرخواست TK-123 ثبت شد.');
     assert.doesNotMatch(sent[0].message,/blluepanel\.ir/i);
     const row=sql.prepare('SELECT s.state,d.provider FROM sms_events s JOIN sms_event_debug d ON d.event_id=s.id').get();
-    assert.deepEqual(row,{state:'accepted',provider:'sim'});
+    assert.deepEqual({...row},{state:'accepted',provider:'sim'});
   }finally{globalThis.fetch=before;}
 });
