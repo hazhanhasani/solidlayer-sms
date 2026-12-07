@@ -334,7 +334,7 @@ async function processRetries(e,activeIds,days,pct){
   }
   const lock=await e.DB.prepare("UPDATE sms_retry SET state='sending',attempts=attempts+1,next_at=? WHERE event_id=? AND state='pending'").bind(Date.now(),x.event_id).run();
   if(!lock.meta.changes)continue;
-  let state="accepted",detail=provider==="sim"?"در صف درگاه سیم‌کارت ثبت شد؛ تحویل تأیید نشده":"پذیرش فراز؛ تحویل تأیید نشده",receipt="",retryDelay=Date.now();
+  let state="accepted",detail=provider==="sim"?"در صف درگاه سیم‌کارت ثبت شد؛ تحویل تأیید نشده":"پذیرش فراز؛ تحویل تأیید نشده",receipt="",nextAt=Date.now();
   try{
    if(provider==="sim"){
     const simUser={username:u.username,subscription_name:u.title,limit_usage:u.limit,total_usage:u.usage,limit_expire:u.expiry,activated:u.status==="active",enabled:u.status!=="disabled",expired_at:u.status==="expired"?true:null,limited_at:u.status==="limited"?true:null,expire_date:u.expiry_date};
@@ -347,12 +347,13 @@ async function processRetries(e,activeIds,days,pct){
   }catch(err){
    detail=String(err.message).slice(0,200);
    if(err.definiteReject&&err.httpStatus===429){
-    state=x.attempts<4?"pending":"failed";
-    retryDelay=err.retryAfterMs??Math.min(3600000,120000*Math.pow(2,Math.min(5,x.attempts+1)));
+    state=x.attempts<(provider==="sim"?4:2)?"pending":"failed";
+    const delay=provider==="sim"?(err.retryAfterMs??Math.min(3600000,120000*Math.pow(2,Math.min(5,x.attempts+1)))):Math.min(900000,120000*Math.pow(2,x.attempts+1));
+    nextAt=Date.now()+delay;
    }else state=err instanceof ConfigError?"cancelled":"uncertain";
   }
   await e.DB.batch([
-   e.DB.prepare("UPDATE sms_retry SET state=?,detail=?,next_at=? WHERE event_id=?").bind(state,detail,retryDelay,x.event_id),
+   e.DB.prepare("UPDATE sms_retry SET state=?,detail=?,next_at=? WHERE event_id=?").bind(state,detail,nextAt,x.event_id),
    e.DB.prepare("UPDATE sms_events SET state=? WHERE id=?").bind(state==="pending"?"retry_pending":state==="cancelled"||state==="failed"?"skipped_config":state,x.event_id),
    e.DB.prepare("UPDATE sms_event_debug SET provider=?,detail=?,receipt=? WHERE event_id=?").bind(provider,detail,receipt,x.event_id)
   ]);
