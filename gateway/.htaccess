@@ -1,0 +1,10 @@
+Options -Indexes
+DirectoryIndex index.php
+<IfModule mod_rewrite.c>
+ RewriteEngine On
+ RewriteRule ^(?:private|tools|worker)(?:/|$) - [F,L,NC]
+ RewriteRule ^(?:README(?:-FA)?\.md|API\.md|CHANGELOG\.md|manifest\.json|LICENSE|composer\.(?:json|lock)|package\.json|phpunit\.xml)$ - [F,L,NC]
+</IfModule>
+<FilesMatch "^(?:\.env|config\.php|schema\.sql|.*\.log|.*\.bak|.*\.sql)$">
+ Require all denied
+</FilesMatch>
