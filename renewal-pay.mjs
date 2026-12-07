@@ -208,8 +208,9 @@ export async function renewalCallback({db,api,cube,request,now=Date.now()}) {
   return new Response(next?.state==='fulfilled'?'پرداخت تأیید و اشتراک ۳۰ روز تمدید شد.':'تمدید هنوز تأیید نشده است. در صورت کسر مبلغ، دوباره پرداخت نکنید و با پشتیبانی تماس بگیرید.',{headers:responseHeaders});
 }
 export async function reconcileRenewals({db,api,cube,now=Date.now()}) {
-  // Before the first renewal, the table is intentionally not created by the cron.
-  if(!await one(db,"SELECT name FROM sqlite_master WHERE type='table' AND name='sms_paid_renewals'"))return;
+  // Initialize the renewal schema idempotently before any scheduled reconciliation.
+  // This prevents D1 "no such table" errors on a fresh installation or restored database.
+  await renewalSchema(db);
   await run(db,"UPDATE sms_paid_renewals SET state='invoice_review',updated=? WHERE state='creating' AND updated<?",now,now-120000);
   await run(db,"UPDATE sms_paid_renewals SET state='verify_review',updated=? WHERE state='verifying' AND updated<?",now-120000,now-120000);
   const list=await rows(db,"SELECT * FROM sms_paid_renewals WHERE state IN ('paid','applying','pending') AND updated<? ORDER BY updated LIMIT 3",now-120000);
