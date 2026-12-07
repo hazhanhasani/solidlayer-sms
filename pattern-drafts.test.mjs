@@ -12,8 +12,8 @@ test('all 14 drafts use Blue Panel customer copy and identify the real service t
   for(const key of keys){
     const p=patternSubmission(key);
     assert.match(p.text,/^بلو پنل\n/);
-    assert.equal(p.text.split('\n').at(-1),'bot.blluepanel.ir');
-    assert.equal(p.website,'bot.blluepanel.ir');
+    assert.doesNotMatch(p.text,/bot\.blluepanel\.ir/i);
+    assert.equal(p.website,'shop.bluepanel.sbs');
     assert.match(p.description,/BlueVPN \(سرویس VPN/);
     assert.ok(p.vars.length>=1);
   }
@@ -23,7 +23,7 @@ test('all 14 drafts use Blue Panel customer copy and identify the real service t
   assert.equal(activeRenewalPattern([r,old]).code,'old');
   assert.equal(activeRenewalPattern([{...r,status:'rejected'}]),null);
   assert.equal(activeRenewalPattern([r]).code,'new');
-  assert.equal(activeRenewalPattern([{...r,text:r.text.split('\n').slice(0,-1).join('\n')}]).code,'new');
+  assert.equal(activeRenewalPattern([{...r,text:r.text+'\nhttps://old.example.ir'}]).code,'new');
 });
 test('support page shows 14 drafts, rejects stale or unconfirmed posts and submits exactly one selected draft for review',async()=>{
   const sql=new DatabaseSync(':memory:');
@@ -50,7 +50,8 @@ test('support page shows 14 drafts, rejects stale or unconfirmed posts and submi
     const html=await page.text();
     assert.equal([...html.matchAll(/name="draft" value="/g)].length,14);
     assert.doesNotMatch(html,/<option value="paid_renewal"/);
-    assert.match(html,/دامنهٔ ارسالی برای بررسی فراز: <bdi dir="ltr">bot\.blluepanel\.ir/);
+    assert.match(html,/دامنهٔ ارسالی برای بررسی فراز: <bdi dir="ltr">shop\.bluepanel\.sbs/);
+    assert.doesNotMatch(html,/bot\.blluepanel\.ir/i);
     assert.equal(requests.length,0);
     const post=async(rev,confirm)=>worker.fetch(new Request(base+'/?page=support',{method:'POST',headers,body:new URLSearchParams({action:'support_register',draft:'paid_renewal',draft_revision:rev,confirm_review:confirm})}),env);
     await post('v3','1');await post(DRAFT_REVISION,'0');assert.equal(requests.length,0);
