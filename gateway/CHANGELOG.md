@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.5
+- Detect the actual cPanel PHP CLI binary and absolute cron.php path from the installed panel.
+- Show a ready-to-copy one-minute Cron Jobs command and the latest protected cron heartbeat.
+- Clarify that creating a cPanel cron entry requires cPanel API credentials; the dashboard does not request or store them.
+- Use Android's remoteMessaging foreground-service type on Android 14+ for boot-start compatibility.
+
 ## 1.0.4
 - Add a CLI-only cPanel cron runner with non-overlapping execution.
 - Sweep expired queued jobs and mark timed-out claims as uncertain without unsafe automatic resend.
