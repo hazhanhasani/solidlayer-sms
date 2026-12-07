@@ -7,6 +7,7 @@ function page(string $title,string $body): never {
 function csrfField(): string {return '<input type="hidden" name="csrf" value="'.h((string)$_SESSION['csrf']).'">';}
 function formBox(string $action,string $fields,string $button,string $class=''): string {return '<form method="post" class="'.h($class).'">'.csrfField().'<input type="hidden" name="action" value="'.h($action).'">'.$fields.'<button type="submit">'.h($button).'</button></form>';}
 function note(string $s): string {return '<div class="notice">'.h($s).'</div>';}
+function apiErrorText(ApiError $e): string {if($e->getMessage()!=='rate_limit')return $e->getMessage();$scope=['minute'=>'سقف دقیقه‌ای','daily'=>'سقف روزانه','recipient_hour'=>'سقف هر شماره در ساعت'][$e->details['scope']??'']??'سقف ارسال';$bucket=($e->details['bucket']??'')==='test'?'آزمایشی':'پیامک‌های واقعی';$wait=max(1,(int)($e->details['retry_after']??60));return $scope.' پیامک‌های '.$bucket.' تکمیل شده است. حدود '.$wait.' ثانیه صبر کنید یا محدودیت را در بخش تنظیمات ارسال تغییر دهید.';}
 function redirectHome(): never {header('Location: index.php',true,303);exit;}
 function dtFa(mixed $v): string {return $v?(new DateTimeImmutable('@'.(int)$v))->setTimezone(new DateTimeZone('Asia/Tehran'))->format('Y/m/d H:i'):'—';}
 function loginThrottle(PDO $d): void {
