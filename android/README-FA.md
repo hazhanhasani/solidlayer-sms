@@ -3,7 +3,8 @@
 سورس اپلیکیشن در فایل \`source.tar.gz\` قرار دارد. برای استخراج و ساخت:
 1. JDK 17 و Android SDK Platform 35 را نصب کنید.
 2. از ریشه ریپو اجرا کنید: \`mkdir -p android/project && tar -xzf android/source.tar.gz -C android/project\`
-3. از پوشه \`android/project\` دستور \`../gradlew :app:assembleDebug\` را اجرا کنید.
+3. پچ پایداری سرویس را اجرا کنید: \`python android/apply-background-persistence.py android/project\`
+4. از پوشه \`android/project\` دستور \`../gradlew :app:assembleDebug\` را اجرا کنید.
 
 ## اتصال به پنل
 در cPanel یک کلید مستقل با نقش «گوشی اندروید» بسازید. در اپ، نشانی HTTPS کامل \`api.php\` و کلید ۶۴ کاراکتری را وارد کنید. سرویس را فعال و مجوز SMS و اعلان را بدهید. گوشی باید روشن و آنلاین باشد و سیم‌کارت پیش‌فرض پیامک Android برای ارسال استفاده می‌شود.
