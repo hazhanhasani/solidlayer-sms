@@ -278,6 +278,10 @@ async function trackedFarazTest(e,f){
 async function deliveryStatus(e,id){if(!/^\d{1,20}$/.test(id))throw Error("شناسه ارسال معتبر نیست");let d=decoded(await faraz(e,"/ws/v1/send_request/"+id+"/items?page=1&limit=2"));for(let i=0;i<5&&!Array.isArray(d);i++){if(!d||typeof d!=="object")break;d=decoded(d.items??d.data??d.records??d.results??d.rows??d.list);}if(!Array.isArray(d)||d.length!==1)throw Error("گزارش تک‌گیرنده قابل تأیید نیست");const item=d[0],status=String(item.status??item.delivery_status??"");if(!["not-started","in-queue","sent","send-failure","delivered","delivery-failure","delivery-undetermined","system-error","blacklist"].includes(status))throw Error("وضعیت گزارش ناشناخته: "+shape(item).slice(0,120));return status;}
 async function refreshSimRenewalDelivery(e){
  if(!simReady(e))return;
+ // Renewal tables are created lazily when the paid-renewal feature is first opened.
+ // Delivery refresh must remain safe before that feature has initialized its schema.
+ const table=await e.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='sms_paid_renewals'").first();
+ if(!table)return;
  const now=Date.now();
  const rows=(await e.DB.prepare("SELECT id,receipt FROM sms_paid_renewals WHERE receipt<>'' AND sms_state IN ('accepted','review') AND created>? AND (sms_checked IS NULL OR sms_checked<?) ORDER BY COALESCE(sms_checked,0) LIMIT 5").bind(now-30*86400000,now-60000).all()).results;
  for(const x of rows){
