@@ -32,6 +32,7 @@ async function renderSimTemplate(e,kind,u){
 async function trackedSimTest(e,f){
   const mobile=phone(f.get("mobile")),token=String(f.get("request_id")||"");
   if(!mobile||f.get("confirm")!=="1"||!/^[-a-f0-9]{36}$/.test(token)||!simReady(e))throw new ConfigError("شماره، تأیید ارسال یا تنظیمات درگاه سیم‌کارت نامعتبر است.");
+  const health=await simHealth(e);if(!health.enabled)throw new ConfigError("درگاه cPanel غیرفعال است.");if(health.online_devices<1)throw new ConfigError("هیچ گوشی آنلاینی به درگاه متصل نیست.");
   const key="test:sim:"+token,receipt=await simId(key),now=Date.now();
   const inserted=await e.DB.prepare("INSERT OR IGNORE INTO sms_events VALUES (?,?,?,?)").bind(key,"sim_test","sending",now).run();
   if(!inserted.meta.changes)return "درخواست تکراری؛ پیام دیگری ثبت نشد.";
@@ -230,6 +231,7 @@ await put(e,"phonebook_progress","ثبت مخاطبان تأیید شد");await 
 
 async function manualSupportSend(e,f){const k=String(f.get("support_kind")||"");if(!MANUAL_SUPPORT_KEYS.includes(k))throw Error("نوع پیام پشتیبانی نامعتبر");if(f.get("confirm")!=="1")throw Error("تأیید صحت رویداد و ارسال لازم است");const mobile=phone(f.get("mobile"));if(!mobile)throw Error("Invalid mobile");if((await get(e,"provider"))==="sim"){
   if(!simReady(e))throw new ConfigError("درگاه سیم‌کارت تنظیم نشده است");
+  const health=await simHealth(e);if(!health.enabled||health.online_devices<1)throw new ConfigError("اتصال Worker یا گوشی درگاه سیم‌کارت تأیید نشده است.");
   const token=String(f.get("sim_request_id")||"");if(!/^[a-f0-9-]{36}$/.test(token))throw new ConfigError("فرم منقضی است؛ صفحه را تازه کنید");
   const draft=messageDrafts[k];const msg=draft.text.replace(/%([a-zA-Z_][a-zA-Z0-9_]*)%/g,(_,v)=>{const x=String(f.get(v)||"").trim();if(!/^[a-zA-Z0-9_-]{1,40}$/.test(x))throw new ConfigError("شناسه درخواست یا نام کاربری معتبر وارد کنید");return x;});
   const key="manual:sim:"+token,receipt=await simId(key),now=Date.now();
@@ -321,7 +323,7 @@ if(!e.SOLIDLAYER_API_KEY){await put(e,"last_sync_error","کلید SolidLayer ت�
 const now=Date.now(), lock=await e.DB.prepare("INSERT INTO sms_settings VALUES ('lock',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE CAST(sms_settings.value AS INTEGER) < ?").bind(String(now),now-240000).run();if(!lock.meta.changes)return;
 try{
 await e.DB.prepare("UPDATE sms_events SET state=\'uncertain\' WHERE state=\'sending\' AND created < ?").bind(now-240000).run();
-const initial=!(await get(e,"initialized"));const previousSync=Date.parse(await get(e,"last_sync")||"");let found=0,detected=0;const mobiles=new Set(),activeIds=new Set(),groups=Object.fromEntries(Object.keys(groupNames).map(k=>[k,new Set()]));const warnDays=safeInt(await get(e,"warn_days")||3,0,30,3),warnPct=safeInt(await get(e,"warn_pct")||90,0,99,90);await put(e,"last_sync_error","");const provider=await get(e,"provider")||"sim";if(provider==="faraz")await periodicPatterns(e);const enabled=(await get(e,"enabled"))==="1";const ready=provider==="sim"?simReady(e):provider==="faraz"?!!(e.FARAZ_API_KEY&&await get(e,"faraz_line")):!!(e.SMS_API_KEY&&e.SMS_LINE_NUMBER);
+const initial=!(await get(e,"initialized"));const previousSync=Date.parse(await get(e,"last_sync")||"");let found=0,detected=0;const mobiles=new Set(),activeIds=new Set(),groups=Object.fromEntries(Object.keys(groupNames).map(k=>[k,new Set()]));const warnDays=safeInt(await get(e,"warn_days")||3,0,30,3),warnPct=safeInt(await get(e,"warn_pct")||90,0,99,90);await put(e,"last_sync_error","");const provider=await get(e,"provider")||"sim";if(provider==="faraz")await periodicPatterns(e);const enabled=(await get(e,"enabled"))==="1";const ready=provider==="sim"?await simGatewayReady(e):provider==="faraz"?!!(e.FARAZ_API_KEY&&await get(e,"faraz_line")):!!(e.SMS_API_KEY&&e.SMS_LINE_NUMBER);
 for(let page=1;page<=100;page++){
 const r=await fetch("https://app.solidlayerco.com/api/subscriptions?page="+page+"&limit=100&sort_by=id&sort_dir=asc",{headers:{"X-API-Key":e.SOLIDLAYER_API_KEY},signal:AbortSignal.timeout(15000),redirect:"manual"});if(!r.ok)throw Error("SolidLayer HTTP "+r.status);
 const j=await r.json();const users=Array.isArray(j)?j:j.items??j.data??j.subscriptions??j.results;if(!Array.isArray(users))throw Error("Unknown subscription response");
@@ -713,26 +715,34 @@ async function simGatewayHeartbeat(e){
  if(!simReady(e)){
   await e.DB.batch([
    e.DB.prepare("INSERT INTO sms_settings VALUES ('sim_health_result',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind("تنظیمات SIM_GATEWAY_URL یا SIM_GATEWAY_KEY در Worker ناقص است."),
-   e.DB.prepare("INSERT INTO sms_settings VALUES ('sim_health_checked',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(checked)
+   e.DB.prepare("INSERT INTO sms_settings VALUES ('sim_health_checked',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(checked),
+   e.DB.prepare("INSERT INTO sms_settings VALUES ('sim_health_ok','0') ON CONFLICT(key) DO UPDATE SET value='0'")
   ]);
   return;
  }
  try{
   const h=await simHealth(e);
+  const ok=Boolean(h.enabled&&h.online_devices>0);
   const msg=!h.enabled?"Worker احراز هویت شد، اما درگاه cPanel غیرفعال است.":h.online_devices>0?"اتصال Worker تأیید شد؛ "+h.online_devices+" گوشی آنلاین است.":"اتصال Worker تأیید شد؛ هنوز گوشی آنلاینی وجود ندارد.";
   await e.DB.batch([
    e.DB.prepare("INSERT INTO sms_settings VALUES ('sim_health_result',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(msg),
-   e.DB.prepare("INSERT INTO sms_settings VALUES ('sim_health_checked',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(checked)
+   e.DB.prepare("INSERT INTO sms_settings VALUES ('sim_health_checked',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(checked),
+   e.DB.prepare("INSERT INTO sms_settings VALUES ('sim_health_ok',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(ok?"1":"0")
   ]);
  }catch(err){
   const msg="اتصال Worker به cPanel ناموفق: "+String(err?.message??err).slice(0,140);
   await e.DB.batch([
    e.DB.prepare("INSERT INTO sms_settings VALUES ('sim_health_result',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(msg),
-   e.DB.prepare("INSERT INTO sms_settings VALUES ('sim_health_checked',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(checked)
+   e.DB.prepare("INSERT INTO sms_settings VALUES ('sim_health_checked',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(checked),
+   e.DB.prepare("INSERT INTO sms_settings VALUES ('sim_health_ok','0') ON CONFLICT(key) DO UPDATE SET value='0'")
   ]);
  }
 }
-export default {async scheduled(c,e,ctx){ctx.waitUntil(simGatewayHeartbeat(e));ctx.waitUntil(sync(e));ctx.waitUntil(salesReconcileOrders(e));ctx.waitUntil(salesReconcileWalletTopups(e));ctx.waitUntil(salesReconcileReferrals(e));if(e.CUBEPAY_API_TOKEN&&e.SOLIDLAYER_API_KEY)ctx.waitUntil(reconcileRenewals(renewalDeps(e)).catch(()=>console.error("Paid renewal reconciliation failed")));},async fetch(r,e){
+async function simGatewayReady(e){
+ const checked=Date.parse(await get(e,"sim_health_checked")||"");
+ return simReady(e)&&(await get(e,"sim_health_ok"))==="1"&&Number.isFinite(checked)&&Date.now()-checked<120000;
+}
+export default {async scheduled(c,e,ctx){ctx.waitUntil((async()=>{await simGatewayHeartbeat(e);await sync(e);})());ctx.waitUntil(salesReconcileOrders(e));ctx.waitUntil(salesReconcileWalletTopups(e));ctx.waitUntil(salesReconcileReferrals(e));if(e.CUBEPAY_API_TOKEN&&e.SOLIDLAYER_API_KEY)ctx.waitUntil(reconcileRenewals(renewalDeps(e)).catch(()=>console.error("Paid renewal reconciliation failed")));},async fetch(r,e){
 const requestUrl=new URL(r.url),publicPath=requestUrl.pathname;
 if(publicPath==="/__health"){
  let table=false,count=null,error=null;
@@ -797,7 +807,7 @@ const logs=page==="logs"?(await e.DB.prepare("SELECT s.kind,s.state,s.created,d.
 const val=k=>settings[k]||"";
 const parse=(k,fallback)=>{try{return JSON.parse(val(k))||fallback;}catch{return fallback;}};
 const arr=k=>{const x=parse(k,[]);return Array.isArray(x)?x.filter(v=>v&&typeof v==="object"):[];};const enabled=val("enabled")==="1",provider=val("provider")||"sim",selected=val("faraz_line"),lines=arr("faraz_lines"),ps=arr("faraz_patterns").map(p=>({...p,code:String(p.code??""),text:String(p.text??"")})),summary=parse("last_sync_summary",{});
-const ready=provider==="sim"?simReady(e):provider==="faraz"?!!(e.FARAZ_API_KEY&&selected):!!(e.SMS_API_KEY&&e.SMS_LINE_NUMBER);
+const ready=provider==="sim"?await simGatewayReady(e):provider==="faraz"?!!(e.FARAZ_API_KEY&&selected):!!(e.SMS_API_KEY&&e.SMS_LINE_NUMBER);
 let numberFormatter;const num=n=>(numberFormatter??=new Intl.NumberFormat("fa-IR")).format(Number(n)||0);
 let dateFormatter;const date=v=>{if(v===null||v===undefined||v==="")return "—";const d=new Date(v);if(!Number.isFinite(d.getTime()))return "—";try{return (dateFormatter??=new Intl.DateTimeFormat("fa-IR",{timeZone:"Asia/Tehran",dateStyle:"medium",timeStyle:"short"})).format(d);}catch{return d.toISOString();}};
 const age=Date.now()-Date.parse(val("last_sync")),fresh=Number.isFinite(age)&&age<180000;
