@@ -8,7 +8,7 @@ try {
  if($method!== (in_array($action,['status','health'],true)?'GET':'POST'))fail(405,'method_not_allowed');
  $key=requireKey($d,$roles[$action]);$kid=(int)$key['id'];$input=$method==='POST'?jsonBody():[];
  $result=tx($d,function($s)use($d,$action,$key,$kid,$input){verifyKey($d,$key);$now=time();sweep($d,$now);sql($d,'UPDATE sl_keys SET last_seen=? WHERE id=?',[$now,$kid]);
-  if($action==='send')return enqueue($d,$s,$kid,jobId($input['id']??null),mobile($input['mobile']??''),message($input['message']??null));
+  if($action==='send')return enqueue($d,$s,$kid,jobId($input['id']??null),mobile($input['mobile']??''),message($input['message']??null),($input['test']??false)===true);
   if($action==='status'){$id=jobId($_GET['id']??null);$r=sql($d,'SELECT id,status,updated FROM sl_jobs WHERE id=? AND source_id=?',[$id,$kid])->fetch();if(!$r)fail(404,'not_found');return $r;}
   if($action==='health')return ['enabled'=>(bool)$s['enabled'],'online_devices'=>(int)sql($d,"SELECT COUNT(*) FROM sl_keys WHERE role='device' AND enabled=1 AND last_seen>=?",[$now-90])->fetchColumn()];
   if($action==='pull'){
@@ -23,4 +23,4 @@ try {
   if(!in_array($status,$allowed[$old]??[],true))fail(409,'invalid_transition');
   sql($d,'UPDATE sl_jobs SET status=?,updated=? WHERE id=?',[$status,$now,$id]);return ['id'=>$id,'status'=>$status];
  });respond(['ok'=>true]+$result,$action==='send'&&!$result['duplicate']?202:200);
-} catch(ApiError $e){respond(['ok'=>false,'error'=>$e->getMessage()],$e->http);}catch(Throwable $e){error_log('SolidLayer gateway internal error: '.get_class($e));respond(['ok'=>false,'error'=>'internal_error'],500);}
+} catch(ApiError $e){respond(['ok'=>false,'error'=>$e->getMessage()]+$e->details,$e->http);}catch(Throwable $e){error_log('SolidLayer gateway internal error: '.get_class($e));respond(['ok'=>false,'error'=>'internal_error'],500);}
