@@ -1,0 +1,77 @@
+<?php
+declare(strict_types=1);
+require __DIR__.'/bootstrap.php'; headersCommon();
+function page(string $title,string $body): never {
+ echo '<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'.h($title).' | SolidLayer SMS</title><link rel="stylesheet" href="style.css"></head><body><main><header><div class="logo">S</div><div><h1>SolidLayer <span>SMS Gateway</span></h1><p>مرکز مدیریت پیامک سیم‌کارتی</p></div></header>'.$body.'<footer>SolidLayer · '.h(app_version()).'</footer></main></body></html>'; exit;
+}
+function csrfField(): string {return '<input type="hidden" name="csrf" value="'.h((string)$_SESSION['csrf']).'">';}
+function formBox(string $action,string $fields,string $button,string $class=''): string {return '<form method="post" class="'.h($class).'">'.csrfField().'<input type="hidden" name="action" value="'.h($action).'">'.$fields.'<button type="submit">'.h($button).'</button></form>';}
+function note(string $s): string {return '<div class="notice">'.h($s).'</div>';}
+function redirectHome(): never {header('Location: index.php',true,303);exit;}
+function dtFa(mixed $v): string {return $v?(new DateTimeImmutable('@'.(int)$v))->setTimezone(new DateTimeZone('Asia/Tehran'))->format('Y/m/d H:i'):'—';}
+function loginThrottle(PDO $d): void {
+ $ip=hash('sha256',(string)($_SERVER['REMOTE_ADDR']??'unknown'));$now=time();
+ tx($d,function()use($d,$ip,$now){$r=sql($d,'SELECT * FROM sl_login_attempts WHERE ip_hash=?',[$ip])->fetch();
+ if($r&&$r['window_start']>$now-900&&(int)$r['attempts']>=5)fail(429,'تعداد تلاش زیاد است؛ ۱۵ دقیقه دیگر دوباره امتحان کنید.');
+ if(!$r||$r['window_start']<=$now-900)sql($d,'INSERT INTO sl_login_attempts VALUES(?,?,1) ON DUPLICATE KEY UPDATE window_start=VALUES(window_start),attempts=1',[$ip,$now]);
+ else sql($d,'UPDATE sl_login_attempts SET attempts=attempts+1 WHERE ip_hash=?',[$ip]);});
+}
+try {
+ requireTls();$d=db();
+ session_set_cookie_params(['lifetime'=>0,'path'=>'/','secure'=>true,'httponly'=>true,'samesite'=>'Strict']);
+ ini_set('session.use_strict_mode','1');session_start();$_SESSION['csrf']??=bin2hex(random_bytes(32));
+ $s=sql($d,'SELECT * FROM sl_settings WHERE id=1')->fetch();if(!$s)fail(503,'جداول دیتابیس نصب نشده‌اند.');
+ $auth=isset($_SESSION['login_at'],$_SESSION['last_activity'])&&time()-(int)$_SESSION['login_at']<43200&&time()-(int)$_SESSION['last_activity']<1800;
+ if($auth)$_SESSION['last_activity']=time();
+ if(($_SERVER['REQUEST_METHOD']??'GET')==='POST'){
+  if(!hash_equals((string)$_SESSION['csrf'],(string)($_POST['csrf']??'')))fail(403,'فرم منقضی یا نامعتبر است.');
+  $action=(string)($_POST['action']??'');
+  if($action==='login'){
+   loginThrottle($d);if(!password_verify((string)($_POST['password']??''),(string)$s['admin_hash'])){$_SESSION['flash']='رمز عبور نادرست است.';redirectHome();}
+   session_regenerate_id(true);$_SESSION['login_at']=$_SESSION['last_activity']=time();$_SESSION['csrf']=bin2hex(random_bytes(32));redirectHome();
+  }
+  if(!$auth)fail(401,'ابتدا وارد شوید.');
+  if($action==='logout'){$_SESSION=[];session_destroy();redirectHome();}
+  tx($d,function($settings)use($d,$action){
+   $now=time();sweep($d,$now);
+   switch($action){
+    case 'toggle':sql($d,'UPDATE sl_settings SET enabled=? WHERE id=1',[$settings['enabled']?0:1]);$_SESSION['flash']=$settings['enabled']?'ارسال متوقف شد.':'ارسال فعال شد.';break;
+    case 'create_key':
+     $role=(string)($_POST['role']??'');$label=trim((string)($_POST['label']??''));
+     if(!in_array($role,['worker','device'],true)||$label===''||!preg_match('//u',$label)||preg_match_all('/./us',$label)>100)fail(422,'نام یا نوع کلید معتبر نیست.');
+     $token=bin2hex(random_bytes(32));sql($d,'INSERT INTO sl_keys(role,label,token_hash,created) VALUES(?,?,?,?)',[$role,$label,hash('sha256',$token),$now]);$_SESSION['new_key']=$token;$_SESSION['flash']='کلید ساخته شد؛ فقط یک بار نمایش داده می‌شود.';break;
+    case 'revoke':sql($d,'UPDATE sl_keys SET enabled=0 WHERE id=?',[(int)($_POST['id']??0)]);$_SESSION['flash']='کلید غیرفعال شد.';break;
+    case 'send':
+     if(($_POST['confirm']??'')!=='1')fail(422,'ارسال خدماتی مجاز را تأیید کنید.');
+     $r=enqueue($d,$settings,null,jobId($_POST['request_id']??null),mobile($_POST['mobile']??''),message($_POST['message']??null));$_SESSION['flash']='درخواست پیامک در صف ثبت شد: '.$r['id'];break;
+    case 'cancel':sql($d,"UPDATE sl_jobs SET status='cancelled',message=NULL,updated=? WHERE id=? AND status='queued'",[$now,jobId($_POST['id']??null)]);$_SESSION['flash']='لغو درخواست بررسی شد.';break;
+    case 'block':$to=mobile($_POST['mobile']??'');sql($d,'INSERT IGNORE INTO sl_blocklist VALUES(?,?)',[$to,$now]);sql($d,"UPDATE sl_jobs SET status='cancelled',message=NULL,updated=? WHERE mobile=? AND status='queued'",[$now,$to]);$_SESSION['flash']='شماره مسدود شد.';break;
+    case 'unblock':sql($d,'DELETE FROM sl_blocklist WHERE mobile=?',[mobile($_POST['mobile']??'')]);$_SESSION['flash']='مسدودی برداشته شد.';break;
+    case 'prune':if(($_POST['confirm']??'')!=='1')fail(422,'حذف را تأیید کنید.');sql($d,"DELETE FROM sl_jobs WHERE created<? AND status NOT IN ('queued','claimed')",[$now-30*86400]);sql($d,'DELETE FROM sl_login_attempts WHERE window_start<?',[$now-86400]);$_SESSION['flash']='سوابق نهایی قدیمی پاک‌سازی شدند.';break;
+    default:fail(400,'درخواست نامعتبر است.');
+   }
+  });redirectHome();
+ }
+ $flash=isset($_SESSION['flash'])?note((string)$_SESSION['flash']):'';unset($_SESSION['flash']);
+ if(!$s['admin_hash'])page('راه‌اندازی',note('حساب مدیر در نصب اولیه ایجاد نشده است؛ نصب‌کننده را دوباره بررسی کنید.'));
+ if(!$auth)page('ورود',$flash.'<section class="card auth"><h2>ورود مدیر</h2>'.formBox('login','<label>رمز عبور<input type="password" name="password" autocomplete="current-password" required></label>','ورود').'</section>');
+ tx($d,function()use($d){sweep($d,time());});
+ $s=sql($d,'SELECT * FROM sl_settings WHERE id=1')->fetch();
+ $counts=[];foreach(sql($d,'SELECT status,COUNT(*) n FROM sl_jobs GROUP BY status')->fetchAll() as $r)$counts[$r['status']]=(int)$r['n'];
+ $labels=['queued'=>'در صف','claimed'=>'دریافت گوشی','sent'=>'ارسال به شبکه','delivered'=>'تحویل قطعی','failed'=>'ناموفق','uncertain'=>'نامشخص','expired'=>'منقضی','cancelled'=>'لغو'];
+ $metrics='';foreach(['queued','claimed','sent','delivered','failed','uncertain'] as $k)$metrics.='<div class="metric"><small>'.$labels[$k].'</small><strong>'.($counts[$k]??0).'</strong></div>';
+ $keys=sql($d,'SELECT id,role,label,enabled,last_seen FROM sl_keys ORDER BY id DESC')->fetchAll();$online=0;$keyRows='';
+ foreach($keys as $k){if($k['role']==='device'&&$k['enabled']&&(int)$k['last_seen']>=time()-90)$online++;
+  $state=!$k['enabled']?'غیرفعال':($k['role']==='device'&&(int)$k['last_seen']>=time()-90?'آنلاین':'فعال / بدون اتصال اخیر');
+  $keyRows.='<tr><td>'.h($k['label']).'</td><td>'.($k['role']==='device'?'گوشی اندروید':'Cloudflare Worker').'</td><td>'.h($state).'</td><td dir="ltr">'.h(dtFa($k['last_seen'])).'</td><td>'.($k['enabled']?formBox('revoke','<input type="hidden" name="id" value="'.(int)$k['id'].'">','غیرفعال‌سازی','inline'):'—').'</td></tr>';
+ }
+ $filter=(string)($_GET['status']??'all');if($filter!=='all'&&!isset($labels[$filter]))$filter='all';
+ $pageNo=max(1,min(1000,(int)($_GET['p']??1)));$sqlText='SELECT id,mobile,status,created FROM sl_jobs'.($filter==='all'?'':' WHERE status=?').' ORDER BY created DESC,id DESC LIMIT 51 OFFSET '.(($pageNo-1)*50);
+ $jobs=sql($d,$sqlText,$filter==='all'?[]:[$filter])->fetchAll();$jobRows='';
+ foreach(array_slice($jobs,0,50) as $j)$jobRows.='<tr><td dir="ltr" title="'.h($j['id']).'">'.h(substr($j['id'],0,12)).'…</td><td dir="ltr">'.h(mask($j['mobile'])).'</td><td>'.h($labels[$j['status']]??$j['status']).'</td><td dir="ltr">'.h(dtFa($j['created'])).'</td><td>'.($j['status']==='queued'?formBox('cancel','<input type="hidden" name="id" value="'.h($j['id']).'">','لغو','inline'):'—').'</td></tr>';
+ $filters='<a href="?status=all#jobs">همه</a>';foreach($labels as $k=>$v)$filters.='<a href="?status='.h($k).'#jobs">'.h($v).'</a>';
+ $new='';if(isset($_SESSION['new_key'])){$new='<div class="notice"><b>کلید محرمانه (فقط یک بار):</b><code dir="ltr">'.h($_SESSION['new_key']).'</code></div>';unset($_SESSION['new_key']);}
+ $blocks='';foreach(sql($d,'SELECT mobile FROM sl_blocklist ORDER BY created DESC LIMIT 100')->fetchAll() as $b)$blocks.='<div class="blockrow"><bdi>'.h(mask($b['mobile'])).'</bdi>'.formBox('unblock','<input type="hidden" name="mobile" value="'.h($b['mobile']).'">','رفع مسدودی','inline').'</div>';
+ page('داشبورد',$flash.$new.'<nav><a href="#devices">دستگاه‌ها و کلیدها</a><a href="#send">ارسال آزمایشی</a><a href="#jobs">گزارش‌ها</a><a href="#security">امنیت</a><a href="update.php">بررسی به‌روزرسانی</a>'.formBox('logout','','خروج','inline').'</nav><section class="card hero"><div><small>وضعیت سامانه</small><h2>'.($s['enabled']?'آماده ارسال':'ارسال متوقف').'</h2><p>'.$online.' گوشی آنلاین · سقف روزانه '.h(config()['daily_limit']).' درخواست</p></div>'.formBox('toggle','',$s['enabled']?'توقف ارسال':'فعال‌سازی ارسال','inline').'</section><div class="metrics">'.$metrics.'</div><section class="card" id="devices"><h2>دستگاه‌ها و کلیدهای API</h2><p>برای هر گوشی و Worker یک کلید مستقل بسازید؛ کلید فقط یک بار نمایش داده می‌شود.</p>'.formBox('create_key','<label>نام اتصال<input name="label" maxlength="100" required placeholder="مثلاً گوشی اصلی"></label><label>نوع اتصال<select name="role"><option value="device">گوشی اندروید</option><option value="worker">Cloudflare Worker</option></select></label>','ساخت کلید','gridform').'<div class="tablewrap"><table><thead><tr><th>نام</th><th>نوع</th><th>وضعیت</th><th>آخرین اتصال</th><th>عملیات</th></tr></thead><tbody>'.$keyRows.'</tbody></table></div></section><section class="card" id="send"><h2>ارسال تک‌گیرنده</h2><p>فقط برای پیام‌های خدماتی مجاز و مخاطب دارای رضایت.</p>'.formBox('send','<input type="hidden" name="request_id" value="'.bin2hex(random_bytes(32)).'"><label>شماره گیرنده<input name="mobile" type="tel" required placeholder="09xxxxxxxxx"></label><label>متن پیام<textarea name="message" required maxlength="500" rows="3"></textarea></label><label class="check"><input type="checkbox" name="confirm" value="1" required>ارسال به این گیرنده مجاز است.</label>','ثبت در صف').'</section><section class="card" id="jobs"><h2>گزارش پیامک‌ها</h2><p>پذیرش درخواست به معنی تحویل نیست. موارد نامشخص خودکار تکرار نمی‌شوند.</p><div class="filters">'.$filters.'</div><div class="tablewrap"><table><thead><tr><th>شناسه</th><th>گیرنده</th><th>وضعیت</th><th>زمان ثبت</th><th>عملیات</th></tr></thead><tbody>'.($jobRows?:'<tr><td colspan="5">پیامی یافت نشد.</td></tr>').'</tbody></table></div></section><section class="card" id="security"><h2>مدیریت حریم خصوصی</h2>'.formBox('block','<label>شماره مسدودشونده<input name="mobile" required type="tel"></label>','مسدودسازی','gridform').$blocks.'<hr>'.formBox('prune','<label class="check"><input type="checkbox" name="confirm" value="1" required>سوابق نهایی قدیمی‌تر از ۳۰ روز حذف شوند.</label>','پاک‌سازی سوابق').'</section>');
+} catch(ApiError $e){http_response_code($e->http);page('خطا',note($e->getMessage()).'<a href="index.php">بازگشت</a>');}
+catch(Throwable $e){error_log('SolidLayer admin internal error: '.get_class($e));http_response_code(500);page('خطا',note('خطای داخلی؛ تنظیمات PHP و دیتابیس را بررسی کنید.'));}
