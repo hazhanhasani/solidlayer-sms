@@ -33,7 +33,7 @@ async function renderSimTemplate(e,kind,u){
   try{validateSimTemplate(kind,text);}catch(err){throw new ConfigError("قالب سیم‌کارت نامعتبر است: "+String(err.message).slice(0,120));}
   const normalized={...u,limit_usage:Number(u.limit_usage??u.limit??0),total_usage:Number(u.total_usage??u.usage??0),limit_expire:u.limit_expire??u.expiry??null,subscription_name:u.subscription_name??u.title,expire_date:u.expire_date||u.expiry_date||undefined};
   const ms=expiryMs(normalized);
-  const values={username:String(normalized.username??""),service:subscriptionName(normalized),remaining_volume:(Math.max(0,normalized.limit_usage-normalized.total_usage)/1073741824).toFixed(2),expire_date:expiryDate(normalized),days_left:normalized.days_left??(ms?String(Math.max(0,Math.ceil((ms-Date.now())/86400000))):"")};
+  const values={username:String(normalized.username??""),service:subscriptionName(normalized),remaining_volume:(Math.max(0,normalized.limit_usage-normalized.total_usage)/1073741824).toFixed(2),expire_date:expiryDate(normalized),days_left:normalized.days_left??(ms?String(Math.max(0,Math.ceil((ms-Date.now())/86400000))):Number(normalized.limit_expire)===0&&normalized.activated?"نامحدود":"")};
   return text.replace(/%([a-zA-Z_][a-zA-Z0-9_]*)%/g,(_,name)=>{if(!Object.hasOwn(values,name)||!values[name])throw new ConfigError("Missing SIM template variable: "+name);return values[name];});
 }
 async function trackedSimTest(e,f){
