@@ -18,15 +18,18 @@ async function request(e,action,body,id){
     err.httpStatus=r.status;
     err.gatewayError=typeof j?.error==="string"?j.error:"";
     err.definiteReject=r.status===429&&j?.error==="rate_limit";
-    const retry=Number(r.headers?.get?.("Retry-After"));
+    err.limitScope=typeof j?.scope==="string"?j.scope:"";
+    err.rateLimitBucket=typeof j?.bucket==="string"?j.bucket:"";
+    const retry=Number(j?.retry_after??r.headers?.get?.("Retry-After"));
     if(Number.isFinite(retry)&&retry>0)err.retryAfterMs=Math.min(86400000,retry*1000);
     throw err;
   }
   return j;
 }
-export async function simSend(e,id,mobile,message){
-  if(!ID.test(id)||!/^09\d{9}$/.test(mobile)||typeof message!=="string"||!message.trim()||[...message].length>500)throw Error("Invalid SIM message");
-  const j=await request(e,"send",{id,mobile,message});
+export async function simSend(e,id,mobile,message,{test=false}={}){
+  if(!ID.test(id)||!/^09\d{9}$/.test(mobile)||typeof message!=="string"||!message.trim()||[...message].length>500||typeof test!=="boolean")throw Error("Invalid SIM message");
+  const body={id,mobile,message};if(test)body.test=true;
+  const j=await request(e,"send",body);
   if(j.id!==id||!["queued","claimed","sent","delivered","failed","uncertain","expired","cancelled"].includes(j.status))throw Error("Invalid SIM receipt");
   return id;
 }
