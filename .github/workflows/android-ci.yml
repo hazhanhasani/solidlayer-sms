@@ -7,6 +7,11 @@ on:
       - 'gateway/**'
       - 'sim-gateway.mjs'
       - 'sim-gateway.test.mjs'
+      - 'worker.js'
+      - 'pattern-drafts.mjs'
+      - 'pattern-drafts.test.mjs'
+      - 'renewal-pay.mjs'
+      - 'renewal-pay.test.mjs'
       - '.github/workflows/android-ci.yml'
   pull_request:
     branches: [main]
@@ -55,4 +60,4 @@ jobs:
         with:
           node-version: '22'
       - name: Worker adapter tests
-        run: node --test sim-gateway.test.mjs
+        run: node --test sim-gateway.test.mjs pattern-drafts.test.mjs renewal-pay.test.mjs
