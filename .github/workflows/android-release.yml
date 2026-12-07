@@ -1,0 +1,109 @@
+name: Android Signed Release
+on:
+  push:
+    tags: ['android-v*']
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: Existing android-vX.Y.Z tag to build
+        required: true
+        type: string
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: \${{ github.event.inputs.tag_name || github.ref }}
+          fetch-depth: 0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: android-actions/setup-android@v3
+      - name: Install Android SDK packages
+        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - name: Validate release signing secrets
+        env:
+          KEYSTORE_B64: \${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: \${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: \${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: \${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          test -n "$KEYSTORE_B64" && test -n "$STORE_PASSWORD" && test -n "$KEY_ALIAS" && test -n "$KEY_PASSWORD"
+          mkdir -p "$RUNNER_TEMP/solidlayer-signing"
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/solidlayer-signing/release.jks"
+          test -s "$RUNNER_TEMP/solidlayer-signing/release.jks"
+      - name: Resolve release version
+        id: version
+        env:
+          INPUT_TAG: \${{ github.event.inputs.tag_name }}
+        run: |
+          TAG="\${INPUT_TAG:-\${GITHUB_REF_NAME}}"
+          VERSION="\${TAG#android-v}"
+          [[ "$TAG" == android-v* && "$VERSION" =~ ^[0-9]+\\.[0-9]+\\.[0-9]+$ ]]
+          IFS='.' read -r MAJOR MINOR PATCH <<< "$VERSION"
+          CODE=$((MAJOR * 1000000 + MINOR * 1000 + PATCH))
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
+      - name: Extract Android source
+        run: mkdir -p android/project && tar -xzf android/source.tar.gz -C android/project
+      - name: Build signed APK
+        working-directory: android/project
+        env:
+          APP_VERSION_NAME: \${{ steps.version.outputs.version }}
+          APP_VERSION_CODE: \${{ steps.version.outputs.code }}
+          ANDROID_KEYSTORE_PATH: \${{ runner.temp }}/solidlayer-signing/release.jks
+          ANDROID_KEYSTORE_PASSWORD: \${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: \${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: \${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: ../gradlew --no-daemon :app:assembleRelease
+      - name: Verify APK certificate and checksum
+        id: apk
+        env:
+          APP_VERSION: \${{ steps.version.outputs.version }}
+        run: |
+          APK="android/project/app/build/outputs/apk/release/app-release.apk"
+          test -s "$APK"
+          APK_NAME="SolidLayer-SMS-Gateway-v\${APP_VERSION}.apk"
+          cp "$APK" "$APK_NAME"
+          SHA=$(sha256sum "$APK_NAME" | cut -d' ' -f1)
+          echo "name=$APK_NAME" >> "$GITHUB_OUTPUT"
+          echo "sha256=$SHA" >> "$GITHUB_OUTPUT"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK_NAME"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$APK_NAME" | tee cert.txt
+          grep -qi '8172b29ea6d9983592dba003c3fbeed7a6087e29db716b74fe7240d2b1473db7' cert.txt
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: \${{ github.token }}
+          TAG: \${{ steps.version.outputs.tag }}
+          VERSION: \${{ steps.version.outputs.version }}
+          APK_NAME: \${{ steps.apk.outputs.name }}
+        run: gh release create "$TAG" "$APK_NAME" --title "SolidLayer SMS Gateway Android $VERSION" --notes "نسخه امضاشده SolidLayer SMS Gateway برای اندروید؛ کنترل SHA-256 و گواهی امضای ثابت فعال است."
+      - name: Update main-branch Android manifest
+        env:
+          GH_TOKEN: \${{ github.token }}
+          TAG: \${{ steps.version.outputs.tag }}
+          VERSION: \${{ steps.version.outputs.version }}
+          CODE: \${{ steps.version.outputs.code }}
+          APK_NAME: \${{ steps.apk.outputs.name }}
+          SHA: \${{ steps.apk.outputs.sha256 }}
+        run: |
+          python - <<'PY'
+          import json, os, pathlib, datetime
+          tag=os.environ['TAG']; version=os.environ['VERSION']; code=int(os.environ['CODE'])
+          name=os.environ['APK_NAME']; sha=os.environ['SHA']
+          data={'product':'SolidLayer SMS Gateway Android','versionCode':code,'versionName':version,'minSupportedVersionCode':1,'apkUrl':f"https://github.com/hazhanhasani/solidlayer-sms/releases/download/{tag}/{name}",'sha256':sha,'releaseNotes':f'به‌روزرسانی نسخه {version}؛ بررسی SHA-256 و گواهی امضای ثابت.','updatedAt':datetime.datetime.now(datetime.timezone.utc).isoformat()}
+          pathlib.Path('android/release/manifest.json').write_text(json.dumps(data,ensure_ascii=False,indent=2)+'\\n')
+          PY
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git fetch origin main
+          git checkout main
+          git add android/release/manifest.json
+          git commit -m "Publish Android release manifest $VERSION" || exit 0
+          git push origin main
