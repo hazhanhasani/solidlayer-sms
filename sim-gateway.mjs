@@ -10,7 +10,8 @@ export async function simId(value){
 async function request(e,action,body,id){
   if(!simReady(e))throw Error("SIM gateway configuration missing");
   const u=new URL(e.SIM_GATEWAY_URL);u.searchParams.set("action",action);if(id)u.searchParams.set("id",id);
-  const r=await fetch(u,{method:body?"POST":"GET",headers:{"X-API-Key":e.SIM_GATEWAY_KEY,"Accept":"application/json","Content-Type":"application/json"},redirect:"error",signal:AbortSignal.timeout(10000),...(body?{body:JSON.stringify(body)}:{})});
+  const r=await fetch(u,{method:body?"POST":"GET",headers:{"X-API-Key":e.SIM_GATEWAY_KEY,"Accept":"application/json","Content-Type":"application/json"},redirect:"manual",signal:AbortSignal.timeout(10000),...(body?{body:JSON.stringify(body)}:{})});
+  if(r.status>=300&&r.status<400)throw Error("SIM gateway unexpected redirect (HTTP "+r.status+")");
   let j;try{j=await r.json();}catch{throw Error("SIM gateway returned invalid JSON");}
   if(!r.ok||j?.ok!==true)throw Error("SIM gateway HTTP "+r.status);
   return j;
