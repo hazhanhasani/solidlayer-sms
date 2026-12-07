@@ -1,0 +1,3 @@
+# SolidLayer SIM Gateway — integration branch
+
+The existing Worker and D1 remain in place. Select **سیم‌کارت شخصی — cPanel** in Patterns after installing the separate cPanel gateway. Set Worker secrets SIM_GATEWAY_URL (full HTTPS URL of api.php, no query) and SIM_GATEWAY_KEY (64-character worker key). Existing Faraz/SMS.ir settings are preserved. No production deployment is performed by this branch. Automated events and manual support use SIM; paid-renewal requests also check gateway health before creating the invoice. The cPanel gateway has its own delivery ledger for renewal messages. Test on a staging Worker/D1 and your own consenting phone before merging. Do not copy production D1 bindings into staging. No keys belong in git.
