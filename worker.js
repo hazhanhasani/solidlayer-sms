@@ -50,7 +50,7 @@ async function trackedSimTest(e,f){
     const message=await renderSimTemplate(e,kind,sample);
     await simSend(e,receipt,mobile,message,{test:true});
     detail="قالب «"+(labels[kind]||kind)+"» در صف درگاه سیم‌کارت ثبت شد؛ تحویل هنوز تأیید نشده";
-  }catch(err){state=err instanceof ConfigError||err.definiteReject?"skipped_config":"uncertain";detail=err.definiteReject&&err.retryAfterMs?"محدودیت نرخ ارسال تست؛ "+Math.ceil(err.retryAfterMs/1000)+" ثانیه بعد دوباره امتحان کنید.":String(err.message).slice(0,200);}
+  }catch(err){state=err instanceof ConfigError||err.definiteReject?"skipped_config":"uncertain";const scope=({minute:"دقیقه‌ای",daily:"روزانه",recipient_hour:"هر شماره در ساعت"})[err.limitScope]||"ارسال";detail=err.definiteReject&&err.retryAfterMs?"سقف "+scope+" پیامک آزمایشی تکمیل شده؛ "+Math.ceil(err.retryAfterMs/1000)+" ثانیه بعد دوباره امتحان کنید.":String(err.message).slice(0,200);}
   await e.DB.batch([e.DB.prepare("UPDATE sms_events SET state=? WHERE id=?").bind(state,key),e.DB.prepare("INSERT OR REPLACE INTO sms_event_debug(event_id,provider,detail,receipt) VALUES (?,?,?,?)").bind(key,"sim",detail,receipt)]);
   return detail;
 }
