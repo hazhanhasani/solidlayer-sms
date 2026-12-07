@@ -1,15 +1,14 @@
 {
   "product": "SolidLayer SIM Gateway",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "min_php": "8.1.0",
   "branch": "main",
   "files": {
-    "app.php": "c58f569e873cec2d56d74f41244040ab05e218255a1d33ec5d540ef65e5c42a8",
+    "app.php": "a0f7ab5cda96fac2d018b9e30783341e9be480f9f2baa2ec25a7e16fe96d0de5",
     "api.php": "f36f293299ab620dfa3a6be60fe0c028d96bbeaa7f81c5ebf8aa2bef36d229d2",
     "bootstrap.php": "ec5c8b08af1b30542a41c624f6902cd50611b6b29635c3cc502b6374e12cd289",
-    "cron.php": "be92acba92049f767e11b71ce0da845d89c85bd8d4f3874a12cc69a3da23dd95",
     "style.css": "0f017f728a09f6939992bfcd597461d72832eca1d6e989bb53430e12f6f3b04a",
-    "update.php": "ada43a3d0eabbce26c6b6baa81b4ce7045b6936702cd4ac303c81985339956dc"
+    "update.php": "5d14398aa6742245eb20bd410c4108890db3ef2445d86672107474eb57726b03"
   },
-  "release_notes": "نسخه ۱.۰.۵: تشخیص خودکار مسیر PHP CLI و فایل Cron در cPanel، تولید دستور دقیق و نمایش آخرین اجرای موفق در داشبورد؛ پیکربندی Foreground Service اندروید برای راه‌اندازی خودکار پس از Restart در Android 14+."
+  "release_notes": "نسخه ۱.۰.۶ پل سازگاری برای Updaterهای قدیمی: پشتیبانی از Manifest پنج‌فایلی و شش‌فایلی، رفع خطای تشخیص نسخه جدید. پس از نصب این نسخه، دوباره بررسی GitHub را اجرا کنید تا نسخه ۱.۰.۷ شامل cron.php نصب شود."
 }
