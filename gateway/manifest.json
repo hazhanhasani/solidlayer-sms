@@ -1,14 +1,15 @@
 {
   "product": "SolidLayer SIM Gateway",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "min_php": "8.1.0",
   "branch": "main",
   "files": {
     "app.php": "fbb9b299bfa454c0185f433edcfa6b874c49fb9ab7a7f609c743af464f83524a",
     "api.php": "f36f293299ab620dfa3a6be60fe0c028d96bbeaa7f81c5ebf8aa2bef36d229d2",
-    "bootstrap.php": "59b2571b3587af35ea66517379a33d29282577b25081545e1ca91462bb809dbd",
+    "bootstrap.php": "bdb5897e51a2651c1e87a1f9f0ab241c4abe9bef67a1217a1fa786e4649c8527",
+    "cron.php": "be92acba92049f767e11b71ce0da845d89c85bd8d4f3874a12cc69a3da23dd95",
     "style.css": "0f017f728a09f6939992bfcd597461d72832eca1d6e989bb53430e12f6f3b04a",
-    "update.php": "a95cc06fb1151d36a583666931c2fd0730f2ee018c0026fc6045ff0d19d47f47"
+    "update.php": "2709cc9e3e67b074d0d61519c65f8bada9b7ac9b28307475aec6fc3dfa2ca624"
   },
-  "release_notes": "نسخه ۱.۰.۳: جداسازی سهمیه پیامک آزمایشی از پیامک‌های واقعی، امکان تنظیم سقف‌های ارسال در پنل، حذف پیام‌های لغو یا منقضی‌شده از شمارنده محدودیت، نمایش علت و زمان رفع rate_limit و مهاجرت خودکار دیتابیس با پشتیبان‌گیری قبلی."
+  "release_notes": "نسخه ۱.۰.۴: افزودن کرون‌جاب امن cPanel برای پاک‌سازی صف منقضی، تشخیص درخواست‌های claimشده با مهلت تمام‌شده، پایش گوشی آنلاین و گزارش خصوصی؛ به‌روزرسانی خودکار همراه با پشتیبان‌گیری و بازگشت امن فایل جدید."
 }
