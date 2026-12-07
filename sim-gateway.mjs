@@ -13,7 +13,15 @@ async function request(e,action,body,id){
   const r=await fetch(u,{method:body?"POST":"GET",headers:{"X-API-Key":e.SIM_GATEWAY_KEY,"Accept":"application/json","Content-Type":"application/json"},redirect:"manual",signal:AbortSignal.timeout(10000),...(body?{body:JSON.stringify(body)}:{})});
   if(r.status>=300&&r.status<400)throw Error("SIM gateway unexpected redirect (HTTP "+r.status+")");
   let j;try{j=await r.json();}catch{throw Error("SIM gateway returned invalid JSON");}
-  if(!r.ok||j?.ok!==true)throw Error("SIM gateway HTTP "+r.status);
+  if(!r.ok||j?.ok!==true){
+    const err=Error("SIM gateway HTTP "+r.status+(typeof j?.error==="string"?" "+j.error:""));
+    err.httpStatus=r.status;
+    err.gatewayError=typeof j?.error==="string"?j.error:"";
+    err.definiteReject=r.status===429&&j?.error==="rate_limit";
+    const retry=Number(r.headers?.get?.("Retry-After"));
+    if(Number.isFinite(retry)&&retry>0)err.retryAfterMs=Math.min(86400000,retry*1000);
+    throw err;
+  }
   return j;
 }
 export async function simSend(e,id,mobile,message){
