@@ -4,7 +4,7 @@ import { findSubscription, revision, validCustomerName } from './customer-admin.
 export const PRICE = 200000;
 export const QUOTA = 1000 * 1073741824;
 const PREVIOUS_TEMPLATE = 'بلو وی‌پی‌ان\nتمدید اشتراک یک‌ماهه (۱۰۰۰ گیگابایت)\nمبلغ اشتراک: ۲۰۰٬۰۰۰ تومان\nمبلغ نهایی در درگاه نمایش داده می‌شود.\nلینک پرداخت: %link%';
-export const TEMPLATE = 'BlueVPN | بلو پنل\nلینک پرداخت تمدید ۳۰ روزه اشتراک (۱۰۰۰ گیگابایت)\nمبلغ اشتراک: ۲۰۰٬۰۰۰ تومان\nمبلغ نهایی در درگاه نمایش داده می‌شود.\n%link%\nbot.blluepanel.ir';
+export const TEMPLATE = 'BlueVPN | بلو پنل\nلینک پرداخت تمدید ۳۰ روزه اشتراک (۱۰۰۰ گیگابایت)\nمبلغ اشتراک: ۲۰۰٬۰۰۰ تومان\nمبلغ نهایی در درگاه نمایش داده می‌شود.\n%link%';
 export const REVIEW_TEMPLATE=PATTERN_DRAFTS.paid_renewal.text;
 export function renewalPatternDraft() {
   return {text:TEMPLATE,description:'BlueVPN - لینک اختصاصی پرداخت تمدید اشتراک موجود به شماره ثبت‌شده همان مشتری. لینک پویا فقط به درگاه CubePay می‌رود.',
@@ -68,15 +68,14 @@ function eligible(sub,id) {
   return sub && same(sub.id,id) && Number(sub.limit_usage) === QUOTA && expiry(sub);
 }
 export function activeRenewalPattern(patterns) {
-  const exact = template=>patterns.filter(p=>p.status==='active' && /^[A-Za-z0-9_-]{1,80}$/.test(p.code) && norm(p.text)===norm(template));
+  const normalize = value => norm(value).replace(/https?:\\/\\/\\S+|(?:www\\.)?[a-z0-9.-]+\\.(?:ir|com|net|org|sbs|io)(?:\\/\\S*)?/gi,' ').replace(/\\s+/g,' ').trim();
+  const exact = template=>patterns.filter(p=>p.status==='active' && /^[A-Za-z0-9_-]{1,80}$/.test(p.code) && normalize(p.text)===normalize(template));
   const preferred=exact(TEMPLATE);
   if(preferred.length)return preferred.length===1 ? preferred[0] : null;
   const previous=exact(PREVIOUS_TEMPLATE);
   if(previous.length)return previous.length===1 ? previous[0] : null;
   const revised=exact(REVIEW_TEMPLATE);
-  if(revised.length)return revised.length===1 ? revised[0] : null;
-  const beforeFooter=exact(REVIEW_TEMPLATE.slice(0,-(SMS_FOOTER.length+1)));
-  return beforeFooter.length===1 ? beforeFooter[0] : null;
+  return revised.length===1 ? revised[0] : null;
 }
 export async function startRenewal({db, api, patterns, line, cube, send, simSend:sendViaSim, simTemplate, simTemplateEnabled=true, formatPhone, f, now=Date.now()}) {
   const id = String(f.get('id')??''), username = String(f.get('username')??''), token = String(f.get('request_id')??'');
