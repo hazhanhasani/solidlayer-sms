@@ -33,7 +33,7 @@ function fixture({patterns=[good], charge=PRICE, sandbox=false, linkOrigin='http
   const send=async body=>{sms.push(body);if(smsFails)throw Error('timeout');return 1234;};
   const form=(more={})=>new URLSearchParams({id:String(sub.id),username:sub.username,revision:revision(sub),request_id:crypto.randomUUID(),confirm_send:'1',...more});
   const run=f=>startRenewal({db,api,cube,send,f,formatPhone:x=>x,line:'50001234',patterns:async()=>patterns,now:start});
-  const runSim=(f,simTemplate=TEMPLATE)=>startRenewal({db,api,cube,simSend:async(oid,mobile,message)=>{simSms.push({oid,mobile,message});return 'sim-receipt';},simTemplate,f,formatPhone:x=>x,now:start});
+  const runSim=(f,simTemplate=TEMPLATE,simTemplateEnabled=true)=>startRenewal({db,api,cube,simSend:async(oid,mobile,message)=>{simSms.push({oid,mobile,message});return 'sim-receipt';},simTemplate,simTemplateEnabled,f,formatPhone:x=>x,now:start});
   const cb=(query='authority='+auth,now=start+60000)=>renewalCallback({db,api,cube,request:new Request('https://shop.bluepanel.sbs/cubepay/renewal?'+query),now});
   return {run,runSim,cb,form,puts,payments,sms,simSms,db,cube,api,current:()=>sub,history:()=>renewalHistory(db,'58')};
 }
@@ -114,5 +114,10 @@ test('SIM paid renewal renders the editable local template and rejects invalid t
  assert.match(result,/قالب لینک پرداخت سیم‌کارت معتبر نیست/);
  assert.equal(invalid.payments.length,0);
  assert.equal(invalid.simSms.length,0);
+ const disabled=fixture();
+ const disabledResult=await disabled.runSim(disabled.form(),TEMPLATE,false);
+ assert.match(disabledResult,/قالب لینک پرداخت سیم‌کارت غیرفعال است/);
+ assert.equal(disabled.payments.length,0);
+ assert.equal(disabled.simSms.length,0);
  assert.throws(()=>renderRenewalSmsTemplate(custom,'https://evil.example/pay'),/نشانی پرداخت معتبر نیست/);
 });
