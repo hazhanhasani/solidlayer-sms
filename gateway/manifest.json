@@ -1,14 +1,15 @@
 {
   "product": "SolidLayer SIM Gateway",
-  "version": "1.0.6",
+  "version": "1.0.7",
   "min_php": "8.1.0",
   "branch": "main",
   "files": {
     "app.php": "a0f7ab5cda96fac2d018b9e30783341e9be480f9f2baa2ec25a7e16fe96d0de5",
     "api.php": "f36f293299ab620dfa3a6be60fe0c028d96bbeaa7f81c5ebf8aa2bef36d229d2",
     "bootstrap.php": "ec5c8b08af1b30542a41c624f6902cd50611b6b29635c3cc502b6374e12cd289",
+    "cron.php": "be92acba92049f767e11b71ce0da845d89c85bd8d4f3874a12cc69a3da23dd95",
     "style.css": "0f017f728a09f6939992bfcd597461d72832eca1d6e989bb53430e12f6f3b04a",
     "update.php": "5d14398aa6742245eb20bd410c4108890db3ef2445d86672107474eb57726b03"
   },
-  "release_notes": "نسخه ۱.۰.۶ پل سازگاری برای Updaterهای قدیمی: پشتیبانی از Manifest پنج‌فایلی و شش‌فایلی، رفع خطای تشخیص نسخه جدید. پس از نصب این نسخه، دوباره بررسی GitHub را اجرا کنید تا نسخه ۱.۰.۷ شامل cron.php نصب شود."
+  "release_notes": "نسخه ۱.۰.۷: نصب فایل cron.php برای cPanel؛ پایش صف پیامک، انقضای درخواست‌های معطل، علامت‌گذاری Claimهای منقضی به‌عنوان نامشخص بدون ارسال مجدد خودکار، ثبت وضعیت گوشی‌های آنلاین و گزارش اجرای Cron در داشبورد. دستور Cron مخصوص مسیر واقعی هاست به‌صورت خودکار تولید می‌شود."
 }
