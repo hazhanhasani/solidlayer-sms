@@ -1,3 +1,10 @@
-# SolidLayer SIM Gateway — integration branch
+# SolidLayer SIM Gateway — integration notes
 
-The existing Worker and D1 remain in place. Select **سیم‌کارت شخصی — cPanel** in Patterns after installing the separate cPanel gateway. Set Worker secrets SIM_GATEWAY_URL (full HTTPS URL of api.php, no query) and SIM_GATEWAY_KEY (64-character worker key). Existing Faraz/SMS.ir settings are preserved. No production deployment is performed by this branch. Automated events and manual support use SIM; paid-renewal requests also check gateway health before creating the invoice. The cPanel gateway has its own delivery ledger for renewal messages. Test on a staging Worker/D1 and your own consenting phone before merging. Do not copy production D1 bindings into staging. No keys belong in git.
+The SIM provider is integrated in the repository's `main` branch. It is optional: existing Faraz and SMS.ir providers remain available. The Worker uses the cPanel gateway through two Cloudflare secrets:
+
+- `SIM_GATEWAY_URL`: full HTTPS URL of the cPanel `api.php` endpoint, without a query string.
+- `SIM_GATEWAY_KEY`: the 64-character API key created in the cPanel panel with role **Cloudflare Worker**.
+
+In the SolidLayer Patterns page, select **سیم‌کارت شخصی — cPanel** after the gateway and Android device are configured. Automated events, manual support messages, and paid-renewal SMS use the SIM gateway. Delivery states are polled and shown separately from provider acceptance.
+
+**Deployment is not performed by this repository change.** Before enabling production sending, deploy the reviewed `main` Worker against the intended D1 database, set the two secrets, install the cPanel package, connect an Android device, and test with a consenting number you control. Do not copy production D1 bindings or secrets into a staging environment. Never commit API keys, bot tokens, database passwords, or other secrets.
