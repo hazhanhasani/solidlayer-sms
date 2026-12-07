@@ -2,7 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import worker from './worker.js';
-import { activeRenewalPattern, renewalPatternDraft, startRenewal, renewalCallback, renewalHistory, reconcileRenewals, TEMPLATE, QUOTA, PRICE } from './renewal-pay.mjs';
+import { activeRenewalPattern, renewalPatternDraft, startRenewal, renewalCallback, renewalHistory, reconcileRenewals, TEMPLATE, QUOTA, PRICE, renderRenewalSmsTemplate, validateRenewalSmsTemplate } from './renewal-pay.mjs';
 import { revision } from './customer-admin.mjs';
 
 const start = 1734000000000, sec = start / 1000, auth = 'f'.repeat(50), mobile = '09120000000';
@@ -14,7 +14,7 @@ function fixture({patterns=[good], charge=PRICE, sandbox=false, linkOrigin='http
     all:async()=>({results:sql.prepare(s).all(...args)})
   });return {...bind(),bind};},batch:async xs=>Promise.all(xs.map(x=>x.run()))};
   let saved, sub={id:58,username:'alpha',phone:mobile,limit_expire:sec+86400,limit_usage:QUOTA,total_usage:47};
-  const puts=[], payments=[], sms=[];
+  const puts=[], payments=[], sms=[],simSms=[];
   const cube=async(path,payload)=>{
     payments.push([path,payload]);
     if(path.includes('create')) {
@@ -33,8 +33,9 @@ function fixture({patterns=[good], charge=PRICE, sandbox=false, linkOrigin='http
   const send=async body=>{sms.push(body);if(smsFails)throw Error('timeout');return 1234;};
   const form=(more={})=>new URLSearchParams({id:String(sub.id),username:sub.username,revision:revision(sub),request_id:crypto.randomUUID(),confirm_send:'1',...more});
   const run=f=>startRenewal({db,api,cube,send,f,formatPhone:x=>x,line:'50001234',patterns:async()=>patterns,now:start});
+  const runSim=(f,simTemplate=TEMPLATE)=>startRenewal({db,api,cube,simSend:async(oid,mobile,message)=>{simSms.push({oid,mobile,message});return 'sim-receipt';},simTemplate,f,formatPhone:x=>x,now:start});
   const cb=(query='authority='+auth,now=start+60000)=>renewalCallback({db,api,cube,request:new Request('https://shop.bluepanel.sbs/cubepay/renewal?'+query),now});
-  return {run,cb,form,puts,payments,sms,db,cube,api,current:()=>sub,history:()=>renewalHistory(db,'58')};
+  return {run,runSim,cb,form,puts,payments,sms,simSms,db,cube,api,current:()=>sub,history:()=>renewalHistory(db,'58')};
 }
 test('checks exactly one active approved link template before billing',async()=>{
   for(const p of [[],[{...good,status:'pending'}],[good,{...good,code:'other'}],[{...good,text:TEMPLATE.replace('%link%','%code%')}]]) {
@@ -97,4 +98,21 @@ test('Faraz draft uses the existing support style and reserves one URL variable'
  assert.equal(p.category,3);
  assert.deepEqual(p.vars,[{var:'link',length:250,type:'str'}]);
  assert.equal(activeRenewalPattern([good]).code,'approved');
+});
+
+test('SIM paid renewal renders the editable local template and rejects invalid templates before creating an invoice',async()=>{
+ const s=fixture();
+ const custom=TEMPLATE.replace('BlueVPN | بلو پنل','سیم‌کارت | بلو پنل');
+ assert.equal(validateRenewalSmsTemplate(custom),custom);
+ await s.runSim(s.form(),custom);
+ assert.equal(s.payments.length,1);
+ assert.equal(s.simSms.length,1);
+ assert.match(s.simSms[0].message,/سیم‌کارت \| بلو پنل/);
+ assert.match(s.simSms[0].message,/https:\/\/cubevps\.ir\/smspay\/pay\.php\?authority=/);
+ const invalid=fixture();
+ const result=await invalid.runSim(invalid.form(),'متن بدون متغیر لینک');
+ assert.match(result,/قالب لینک پرداخت سیم‌کارت معتبر نیست/);
+ assert.equal(invalid.payments.length,0);
+ assert.equal(invalid.simSms.length,0);
+ assert.throws(()=>renderRenewalSmsTemplate(custom,'https://evil.example/pay'),/نشانی پرداخت معتبر نیست/);
 });
