@@ -44,7 +44,9 @@ try {
     case 'revoke':sql($d,'UPDATE sl_keys SET enabled=0 WHERE id=?',[(int)($_POST['id']??0)]);$_SESSION['flash']='کلید غیرفعال شد.';break;
     case 'send':
      if(($_POST['confirm']??'')!=='1')fail(422,'ارسال خدماتی مجاز را تأیید کنید.');
-     $r=enqueue($d,$settings,null,jobId($_POST['request_id']??null),mobile($_POST['mobile']??''),message($_POST['message']??null));$_SESSION['flash']='درخواست پیامک در صف ثبت شد: '.$r['id'];break;
+     $r=enqueue($d,$settings,null,jobId($_POST['request_id']??null),mobile($_POST['mobile']??''),message($_POST['message']??null),true);$_SESSION['flash']='درخواست پیامک آزمایشی در صف ثبت شد: '.$r['id'];break;
+    case 'limits':
+     $bounds=['daily_limit'=>[1,10000],'minute_limit'=>[1,60],'recipient_hour_limit'=>[1,100],'test_daily_limit'=>[1,1000],'test_minute_limit'=>[1,30],'test_recipient_hour_limit'=>[1,200]];$values=[];foreach($bounds as $key=>$range){$value=filter_var($_POST[$key]??null,FILTER_VALIDATE_INT);if($value===false||$value<$range[0]||$value>$range[1])fail(422,'invalid_rate_limits');$values[$key]=$value;}sql($d,'UPDATE sl_rate_limits SET daily_limit=?,minute_limit=?,recipient_hour_limit=?,test_daily_limit=?,test_minute_limit=?,test_recipient_hour_limit=?,updated=? WHERE id=1',[...array_values($values),$now]);$_SESSION['flash']='محدودیت‌های ارسال ذخیره شدند.';break;
     case 'cancel':sql($d,"UPDATE sl_jobs SET status='cancelled',message=NULL,updated=? WHERE id=? AND status='queued'",[$now,jobId($_POST['id']??null)]);$_SESSION['flash']='لغو درخواست بررسی شد.';break;
     case 'block':$to=mobile($_POST['mobile']??'');sql($d,'INSERT IGNORE INTO sl_blocklist VALUES(?,?)',[$to,$now]);sql($d,"UPDATE sl_jobs SET status='cancelled',message=NULL,updated=? WHERE mobile=? AND status='queued'",[$now,$to]);$_SESSION['flash']='شماره مسدود شد.';break;
     case 'unblock':sql($d,'DELETE FROM sl_blocklist WHERE mobile=?',[mobile($_POST['mobile']??'')]);$_SESSION['flash']='مسدودی برداشته شد.';break;
