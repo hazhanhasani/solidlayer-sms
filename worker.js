@@ -1,4 +1,4 @@
-import { PATTERN_DRAFTS as messageDrafts, FARAZ_WEBSITE, MANUAL_SUPPORT_KEYS, DRAFT_REVISION as supportRevision, patternSubmission, SIM_SUBSCRIPTION_KEYS, validateSimTemplate } from './pattern-drafts.mjs';
+import { PATTERN_DRAFTS as messageDrafts, FARAZ_WEBSITE, MANUAL_SUPPORT_KEYS, DRAFT_REVISION as supportRevision, patternSubmission, SIM_SUBSCRIPTION_KEYS, SIM_TEMPLATE_KEYS, validateSimTemplate } from './pattern-drafts.mjs';
 import { startRenewal, renewalCallback, reconcileRenewals, renewalHistory, TEMPLATE as LEGACY_RENEW_SMS_TEMPLATE, REVIEW_TEMPLATE as RENEW_SMS_TEMPLATE, QUOTA as RENEW_QUOTA, validateRenewalSmsTemplate } from './renewal-pay.mjs';
 import { customerViewStyles, customerViews, pickCustomerStatus, pickCustomerView, customerUrl, renderCustomerList } from "./customer-ui.mjs";
 import { customerRequest, findSubscription, listServices, mutateCustomer, revision, validCustomerName } from "./customer-admin.mjs";
@@ -17,28 +17,40 @@ const labels={sim_test:"ارسال آزمایشی سیم‌کارت",faraz_test:
 const states={retry_pending:"در صف تلاش مجدد",accepted:"پذیرفته شده (تحویل تأیید نشده)",sending:"در حال ارسال",uncertain:"نتیجه نامشخص؛ ارسال مجدد خودکار ممنوع",skipped:"ارسال نشده؛ علت قدیمی نامشخص",skipped_invalid_phone:"شماره موبایل نامعتبر",skipped_config_or_disabled:"ارسال خاموش یا تنظیمات ناقص",skipped_no_pattern:"پترن انتخاب نشده",skipped_disabled:"ارسال خودکار خاموش",skipped_config:"تنظیمات یا متغیر پترن ناقص"};
 function explain(v){if(!v)return "—";const m={"accepted":"درخواست پذیرفته شد؛ تحویل هنوز تأیید نشده","Faraz accepted":"درخواست فراز پذیرفته شد؛ تحویل هنوز تأیید نشده","Invalid mobile":"شماره موبایل معتبر وارد کنید","Missing SMS configuration":"کلید API یا خط SMS.ir تنظیم نشده","Missing pattern or shared line":"خط اشتراکی یا پترن انتخاب نشده","Pattern not confirmed active":"پترن فعال در فهرست یافت نشد","FARAZ_API_KEY missing":"کلید فراز در Secrets تنظیم نشده","Unknown Faraz list response":"ساختار پاسخ فهرست فراز شناخته نشد"};return m[v]||String(v).replace("Missing pattern variable: ","مقدار متغیر پترن موجود نیست: ").replace("SMS.ir HTTP 400 status 123","SMS.ir: خطای ۱۲۳؛ وضعیت فعال‌سازی خط را بررسی کنید (HTTP 400)").replace("The operation was aborted","مهلت پاسخ سامانه پایان یافت");}
 const templates={welcome:"کاربر گرامی، اشتراک شما با موفقیت ایجاد شد. خوش آمدید.",activated:"اشتراک شما فعال شد.",expired:"اعتبار اشتراک شما به پایان رسید.",limited:"حجم اشتراک شما به پایان رسید.",low:"کمتر از ۱۰ درصد حجم اشتراک شما باقی مانده است.",renewed:"اشتراک شما تمدید شد.",disabled:"اشتراک شما غیرفعال شد.",expiry_warning:"کمتر از سه روز تا پایان اعتبار اشتراک باقی مانده است."};
-const simTemplateKeys=[...SIM_SUBSCRIPTION_KEYS,"paid_renewal"];
-const simTemplateDefaults=Object.fromEntries(SIM_SUBSCRIPTION_KEYS.map(k=>[k,messageDrafts[k]?.text||templates[k]]));
+const simTemplateKeys=[...SIM_TEMPLATE_KEYS,"paid_renewal"];
+const simTemplateDefaults=Object.fromEntries(SIM_TEMPLATE_KEYS.map(k=>[k,messageDrafts[k]?.text||templates[k]]));
 simTemplateDefaults.paid_renewal=LEGACY_RENEW_SMS_TEMPLATE;
 
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const get=async(e,k)=> (await e.DB.prepare("SELECT value FROM sms_settings WHERE key=?").bind(k).first())?.value;
 const put=(e,k,v)=>e.DB.prepare("INSERT INTO sms_settings VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(k,v).run();
+const LEGACY_SMS_HOST=["bot","blluepanel","ir"].join(".");
+async function migrateSimTemplateText(e){
+ const marker="sim_template_revision",current=await get(e,marker);if(current==="v5")return;
+ const rows=(await e.DB.prepare("SELECT key,value FROM sms_settings WHERE key LIKE 'template:%'").all()).results||[];
+ const escaped=LEGACY_SMS_HOST.replace(/[.*+?^${}()|[\\]\\\\]/g,"\\\\const put=(e,k,v)=>e.DB.prepare("INSERT INTO sms_settings VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(k,v).run();");
+ const pattern=new RegExp("(?:https?:\\\\/\\\\/)?"+escaped+"(?:/[^\\\\s]*)?","gi");
+ const ops=[];for(const row of rows){const old=String(row.value??""),clean=old.replace(pattern,"").replace(/[ \\t]+\\n/g,"\\n").replace(/\\n{3,}/g,"\\n\\n").trim();if(clean!==old)ops.push(e.DB.prepare("UPDATE sms_settings SET value=? WHERE key=?").bind(clean,row.key));}
+ ops.push(e.DB.prepare("INSERT INTO sms_settings VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(marker,"v5"));
+ await e.DB.batch(ops);
+}
 function phone(s){s=String(s??"").replace(/[۰-۹]/g,c=>"۰۱۲۳۴۵۶۷۸۹".indexOf(c)).replace(/[٠-٩]/g,c=>"٠١٢٣٤٥٦٧٨٩".indexOf(c)).replace(/[\s-]/g,"").replace(/^(\+98|0098|98)/,"0");if(/^9\d{9}$/.test(s))s="0"+s;return /^09\d{9}$/.test(s)?s:null}
 async function send(e,mobile,message){const r=await fetch("https://api.sms.ir/v1/send/bulk",{method:"POST",signal:AbortSignal.timeout(10000),headers:{"X-API-KEY":e.SMS_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({lineNumber:Number(String(e.SMS_LINE_NUMBER).trim().replace(/^\+98/,"")),messageText:message,mobiles:[mobile]})});const j=await r.json();if(!r.ok||j.status!==1)throw Error("SMS.ir HTTP "+r.status+" status "+String(j.status));}
-async function renderSimTemplate(e,kind,u){
-  if(!SIM_SUBSCRIPTION_KEYS.includes(kind))throw new ConfigError("رویداد قالب سیم‌کارت معتبر نیست");
+async function renderSimTemplate(e,kind,u,extra={}){
+  if(!SIM_TEMPLATE_KEYS.includes(kind))throw new ConfigError("رویداد قالب سیم‌کارت معتبر نیست");
   if(await get(e,"sim_template_enabled:"+kind)==="0")throw new ConfigError("قالب این رویداد غیرفعال است");
   const text=(await get(e,"template:"+kind))||simTemplateDefaults[kind]||templates[kind];
   try{validateSimTemplate(kind,text);}catch(err){throw new ConfigError("قالب سیم‌کارت نامعتبر است: "+String(err.message).slice(0,120));}
   const normalized={...u,limit_usage:Number(u.limit_usage??u.limit??0),total_usage:Number(u.total_usage??u.usage??0),limit_expire:u.limit_expire??u.expiry??null,subscription_name:u.subscription_name??u.title,expire_date:u.expire_date||u.expiry_date||undefined};
   const ms=expiryMs(normalized);
-  const values={username:String(normalized.username??""),service:subscriptionName(normalized),remaining_volume:(Math.max(0,normalized.limit_usage-normalized.total_usage)/1073741824).toFixed(2),expire_date:expiryDate(normalized),days_left:normalized.days_left??(ms?String(Math.max(0,Math.ceil((ms-Date.now())/86400000))):Number(normalized.limit_expire)===0&&normalized.activated?"نامحدود":"")};
-  return text.replace(/%([a-zA-Z_][a-zA-Z0-9_]*)%/g,(_,name)=>{if(!Object.hasOwn(values,name)||!values[name])throw new ConfigError("Missing SIM template variable: "+name);return values[name];});
+  const values={username:String(normalized.username??""),service:subscriptionName(normalized),remaining_volume:(Math.max(0,normalized.limit_usage-normalized.total_usage)/1073741824).toFixed(2),expire_date:expiryDate(normalized),days_left:normalized.days_left??(ms?String(Math.max(0,Math.ceil((ms-Date.now())/86400000))):Number(normalized.limit_expire)===0&&normalized.activated?"نامحدود":""),ticket_id:String(extra.ticket_id??normalized.ticket_id??"")};
+  const rendered=text.replace(/%([a-zA-Z_][a-zA-Z0-9_]*)%/g,(_,name)=>{if(!Object.hasOwn(values,name)||!values[name])throw new ConfigError("Missing SIM template variable: "+name);return values[name];});
+  if([...rendered].length>500)throw new ConfigError("متن نهایی پیامک بیش از ۵۰۰ نویسه است");
+  return rendered;
 }
 async function trackedSimTest(e,f){
   const mobile=phone(f.get("mobile")),token=String(f.get("request_id")||""),kind=String(f.get("kind")||"activated");
-  if(!SIM_SUBSCRIPTION_KEYS.includes(kind))throw new ConfigError("نوع قالب آزمایشی معتبر نیست");
+  if(!SIM_TEMPLATE_KEYS.includes(kind))throw new ConfigError("نوع قالب آزمایشی معتبر نیست");
   if(!mobile||f.get("confirm")!=="1"||!/^[-a-f0-9]{36}$/.test(token)||!simReady(e))throw new ConfigError("شماره، تأیید ارسال یا تنظیمات درگاه سیم‌کارت نامعتبر است.");
   const health=await simHealth(e);if(!health.enabled)throw new ConfigError("درگاه cPanel غیرفعال است.");if(health.online_devices<1)throw new ConfigError("هیچ گوشی آنلاینی به درگاه متصل نیست.");
   const key="test:sim:"+token,receipt=await simId(key),now=Date.now();
@@ -46,7 +58,7 @@ async function trackedSimTest(e,f){
   if(!inserted.meta.changes)return "درخواست تکراری؛ پیام دیگری ثبت نشد.";
   let state="accepted",detail="در صف درگاه سیم‌کارت؛ تحویل تأیید نشده";
   try{
-    const sample={username:"sample-user",subscription_name:"اشتراک آزمایشی",limit_usage:10*1073741824,total_usage:9*1073741824,limit_expire:Date.now()+3*86400000,activated:true,enabled:true};
+    const sample={username:"sample-user",ticket_id:"TST-12345",subscription_name:"اشتراک آزمایشی",limit_usage:10*1073741824,total_usage:9*1073741824,limit_expire:Date.now()+3*86400000,activated:true,enabled:true};
     const message=await renderSimTemplate(e,kind,sample);
     await simSend(e,receipt,mobile,message,{test:true});
     detail="قالب «"+(labels[kind]||kind)+"» در صف درگاه سیم‌کارت ثبت شد؛ تحویل هنوز تأیید نشده";
@@ -67,44 +79,44 @@ const legacyMessageDrafts={
   "paid_renewal": {label:"لینک پرداخت تمدید اشتراک",text:LEGACY_RENEW_SMS_TEMPLATE,description:"اطلاع‌رسانی تراکنشی برای تمدید اشتراک موجود."},
   "welcome": {
     "label": "ثبت اشتراک",
-    "text": "BlueVPN | بلو پنل\nاشتراک %username% با موفقیت ثبت شد.\nbot.blluepanel.ir",
+    "text": "BlueVPN | بلو پنل\nاشتراک %username% با موفقیت ثبت شد.",
     "description": "اطلاع‌رسانی ثبت اشتراک مشخص، فقط به مشترک همان اشتراک پس از ثبت موفق."
   },
   "disabled": {
     "label": "غیرفعال شدن اشتراک",
-    "text": "BlueVPN | بلو پنل\nاشتراک %username% غیرفعال شد.\nbot.blluepanel.ir",
+    "text": "BlueVPN | بلو پنل\nاشتراک %username% غیرفعال شد.",
     "description": "اطلاع‌رسانی تغییر وضعیت اشتراک به غیرفعال، فقط پس از وقوع تغییر واقعی."
   },
   "ticket_received": {
     "label": "ثبت درخواست پشتیبانی",
-    "text": "BlueVPN | بلو پنل\nدرخواست پشتیبانی شماره %ticket_id% ثبت شد.\nوضعیت: در حال بررسی\nbot.blluepanel.ir",
+    "text": "BlueVPN | بلو پنل\nدرخواست پشتیبانی شماره %ticket_id% ثبت شد.\nوضعیت: در حال بررسی",
     "description": "تأیید ثبت درخواست پشتیبانی مشخص که مشتری قبلاً ارسال کرده است."
   },
   "ticket_resolved": {
     "label": "رفع مشکل مشتری",
-    "text": "BlueVPN | بلو پنل\nمشکل گزارش‌شده در درخواست پشتیبانی %ticket_id% برطرف شد.\nbot.blluepanel.ir",
+    "text": "BlueVPN | بلو پنل\nمشکل گزارش‌شده در درخواست پشتیبانی %ticket_id% برطرف شد.",
     "description": "اعلام نتیجه رسیدگی به درخواست مشخص مشتری، فقط پس از رفع واقعی مشکل."
   },
   "maintenance": {
     "label": "اختلال سرویس",
-    "text": "BlueVPN | بلو پنل\nاشتراک %username% دچار اختلال فنی است.\nوضعیت: در حال بررسی\nbot.blluepanel.ir",
+    "text": "BlueVPN | بلو پنل\nاشتراک %username% دچار اختلال فنی است.\nوضعیت: در حال بررسی",
     "description": "اطلاع‌رسانی اختلال تأییدشده به مشترک متاثر، نه ارسال عمومی یا تبلیغاتی."
   },
   "restored": {
     "label": "رفع اختلال",
-    "text": "BlueVPN | بلو پنل\nاختلال فنی اشتراک %username% برطرف شد.\nbot.blluepanel.ir",
+    "text": "BlueVPN | بلو پنل\nاختلال فنی اشتراک %username% برطرف شد.",
     "description": "اطلاع‌رسانی رفع واقعی اختلال به مشترکی که اشتراک او متاثر بوده است."
   },
   "ticket_followup": {
     "label": "پیگیری پشتیبانی",
-    "text": "BlueVPN | بلو پنل\nرسیدگی به درخواست پشتیبانی %ticket_id% نیازمند اطلاعات تکمیلی شماست.\nbot.blluepanel.ir",
+    "text": "BlueVPN | بلو پنل\nرسیدگی به درخواست پشتیبانی %ticket_id% نیازمند اطلاعات تکمیلی شماست.",
     "description": "درخواست اطلاعات تکمیلی برای تیکت باز و مشخص مشتری، فقط در صورت نیاز واقعی."
   }
 };
 const oldSupportStatusKey="support_pattern_status:v2";
 const supportMarker=k=>"support_submit:"+supportRevision+":"+k;
 const supportStatusKey="support_pattern_status:"+supportRevision;
-const normalizeText=t=>String(t??"").replace(/\s+/g," ").trim();
+const normalizeText=t=>String(t??"").replace(/https?:\\/\\/\\S+|(?:www\\.)?[a-z0-9.-]+\\.(?:ir|com|net|org|sbs|io)(?:\\/\\S*)?/gi," ").replace(/\\s+/g," ").trim();
 const draftVars=t=>[...new Set([...t.matchAll(/%([a-zA-Z_][a-zA-Z0-9_]*)%/g)].map(x=>x[1]))];
 function patternRecord(p,fallback=""){p=decoded(p);for(let i=0;i<4&&p&&typeof p==="object"&&!Array.isArray(p)&&p.text==null;i++){const nested=p.data??p.pattern??p.result;if(nested==null)break;p=decoded(nested);}if(!p||typeof p!=="object"||Array.isArray(p))return null;const code=String(p.code??p.uid??fallback),text=String(p.text??""),status=String(p.status??"").toLowerCase().trim();if(!/^[A-Za-z0-9_-]{1,80}$/.test(code)||!text||!["active","pending","rejected"].includes(status))return null;return {code,text,status,vars:decoded(p.vars??[])};}
 function patternPage(raw,requestedPage=1,requestedLimit=100){
@@ -246,7 +258,7 @@ async function manualSupportSend(e,f){const k=String(f.get("support_kind")||"");
   if(!simReady(e))throw new ConfigError("درگاه سیم‌کارت تنظیم نشده است");
   const health=await simHealth(e);if(!health.enabled||health.online_devices<1)throw new ConfigError("اتصال Worker یا گوشی درگاه سیم‌کارت تأیید نشده است.");
   const token=String(f.get("sim_request_id")||"");if(!/^[a-f0-9-]{36}$/.test(token))throw new ConfigError("فرم منقضی است؛ صفحه را تازه کنید");
-  const draft=messageDrafts[k];const msg=draft.text.replace(/%([a-zA-Z_][a-zA-Z0-9_]*)%/g,(_,v)=>{const x=String(f.get(v)||"").trim();if(!/^[a-zA-Z0-9_-]{1,40}$/.test(x))throw new ConfigError("شناسه درخواست یا نام کاربری معتبر وارد کنید");return x;});
+  const msg=await renderSimTemplate(e,k,{username:String(f.get("username")||"")},{ticket_id:String(f.get("ticket_id")||"")});
   const key="manual:sim:"+token,receipt=await simId(key),now=Date.now();
   const inserted=await e.DB.prepare("INSERT OR IGNORE INTO sms_events VALUES (?,?,?,?)").bind(key,k,"sending",now).run();if(!inserted.meta.changes)return "درخواست تکراری؛ پیام دیگری ثبت نشد.";
   let state="accepted",detail="در صف درگاه سیم‌کارت؛ تحویل تأیید نشده";
@@ -800,7 +812,7 @@ async function simGatewayReady(e){
  const checked=Date.parse(await get(e,"sim_health_checked")||"");
  return simReady(e)&&(await get(e,"sim_health_ok"))==="1"&&Number.isFinite(checked)&&Date.now()-checked<120000;
 }
-export default {async scheduled(c,e,ctx){ctx.waitUntil((async()=>{await simGatewayHeartbeat(e);await sync(e);})());ctx.waitUntil(salesReconcileOrders(e));ctx.waitUntil(salesReconcileWalletTopups(e));ctx.waitUntil(salesReconcileReferrals(e));if(e.CUBEPAY_API_TOKEN&&e.SOLIDLAYER_API_KEY)ctx.waitUntil(reconcileRenewals(renewalDeps(e)).catch(()=>console.error("Paid renewal reconciliation failed")));},async fetch(r,e){
+export default {async scheduled(c,e,ctx){ctx.waitUntil((async()=>{await migrateSimTemplateText(e);await simGatewayHeartbeat(e);await sync(e);})());ctx.waitUntil(salesReconcileOrders(e));ctx.waitUntil(salesReconcileWalletTopups(e));ctx.waitUntil(salesReconcileReferrals(e));if(e.CUBEPAY_API_TOKEN&&e.SOLIDLAYER_API_KEY)ctx.waitUntil(reconcileRenewals(renewalDeps(e)).catch(()=>console.error("Paid renewal reconciliation failed")));},async fetch(r,e){
 const requestUrl=new URL(r.url),publicPath=requestUrl.pathname;
 if(publicPath==="/__health"){
  let table=false,count=null,error=null;
@@ -816,7 +828,7 @@ if(publicPath==="/cubepay/renewal"&&requestUrl.hostname==="shop.bluepanel.sbs"){
 }if(requestUrl.hostname==="shop.bluepanel.sbs"||requestUrl.hostname==="shop.blluepanel.ir"){if(publicPath==="/bluevpn"||publicPath==="/")return blueMiniPage(r);if(publicPath==="/bluevpn/api")return blueMiniData(r,e);return new Response("Not Found",{status:404,headers:{"Cache-Control":"no-store"}});}if(publicPath==="/telegram/sales/webhook")return salesTelegramWebhook(r,e);if(publicPath==="/cubepay/callback")return salesCubePayCallback(r,e);if(publicPath==="/bluevpn")return blueMiniPage(r);if(publicPath==="/bluevpn/api")return blueMiniData(r,e);
 if(!e.ADMIN_PASSWORD)return new Response("Set ADMIN_PASSWORD in Worker secrets",{status:503});
 const auth=r.headers.get("Authorization");let ok=false;try{ok=atob(auth?.split(" ")[1]||"")==="admin:"+e.ADMIN_PASSWORD;}catch{}
-if(!ok)return new Response("Authentication required",{status:401,headers:{"WWW-Authenticate":'Basic realm="SolidLayer SMS", charset="UTF-8"',"Cache-Control":"no-store"}});const otp=await twoFactor(r,e);if(otp)return otp;
+if(!ok)return new Response("Authentication required",{status:401,headers:{"WWW-Authenticate":'Basic realm="SolidLayer SMS", charset="UTF-8"',"Cache-Control":"no-store"}});const otp=await twoFactor(r,e);if(otp)return otp;await migrateSimTemplateText(e);
 if(r.method==="POST"){if(r.headers.get("Origin")!==new URL(r.url).origin)return new Response("Forbidden",{status:403});const f=await r.formData();const op=String(f.get("action"));if(op==="customer_paid_renew"){
   const useSim=(await get(e,"provider"))==="sim";
   let message="برای تمدید پیامکی، اتصال سامانه پیامک و CubePay و ورود دومرحله‌ای لازم است.";
@@ -890,12 +902,12 @@ const lineSection=page==="lines"?section("lines","خطوط و اعتبار فر�
 const simTemplateFields=page==="patterns"?simTemplateKeys.map(k=>{
  const active=val("sim_template_enabled:"+k)!=="0";
  const text=val("template:"+k)||simTemplateDefaults[k];
- const variables=k==="paid_renewal"?"%link%":"%username% · %service% · %remaining_volume% · %expire_date% · %days_left%";
+ const variables=k==="paid_renewal"?"%link%":k.startsWith("ticket_")?"%ticket_id%":["maintenance","restored"].includes(k)?"%username%":"%username% · %service% · %remaining_volume% · %expire_date% · %days_left%";
  return '<div class="pattern"><div class="pattern-title"><b>'+esc(labels[k]||k)+'</b>'+tag(active?"فعال":"خاموش",active?"ok":"warn")+'</div><label class="switchline"><input type="checkbox" name="sim_enabled_'+esc(k)+'" value="1" '+(active?"checked":"")+'> ارسال این رویداد فعال باشد</label><textarea name="sim_template_'+esc(k)+'" maxlength="500" rows="4" required>'+esc(text)+'</textarea><p class="hint">متغیرهای مجاز: <bdi dir="ltr">'+variables+'</bdi></p></div>';
 }).join(""):"";
 const providerSettingsForm=form('<label class="field">سامانه ارسال<select name="provider">'+opts([["faraz","فراز — سامانه اصلی"],["smsir","SMS.ir — اختیاری"],["sim","سیم‌کارت شخصی — cPanel"]],provider)+'</select></label>'+(provider==="faraz"?'<label class="switchline"><input type="checkbox" name="pattern_auto_enabled" value="1" '+(autoEnabled?"checked":"")+'> انتخاب خودکار پترن برای رویدادهای بدون انتخاب دستی</label>':"")+action("faraz_save","ذخیره سامانه","primary"),"stackform");
-const patternSection=page==="patterns"?section("patterns",provider==="sim"?"قالب‌های پیامک سیم‌کارت":provider==="faraz"?"مدیریت پترن‌های فراز":"مدیریت قالب‌های پیامک",provider==="sim"?"برای هر رویداد اشتراک یک قالب مستقل دارید. متغیرها هنگام ارسال با اطلاعات واقعی همان اشتراک جایگزین می‌شوند.":provider==="faraz"?"پترن‌های فعال فراز به‌صورت خودکار بر اساس متن و متغیرها تشخیص داده می‌شوند؛ انتخاب دستی اولویت دارد.":"سامانه ارسال و قالب‌های متنی را از این بخش مدیریت کنید.",providerSettingsForm+(provider==="sim"?
- '<p class="hint">این قالب‌ها داخل D1 نگهداری می‌شوند و به کد پترن فراز وابسته نیستند. پیامک‌های اشتراک با صف کنترل‌شده ارسال می‌شوند.</p>'+form('<div class="pattern-grid">'+simTemplateFields+'</div>'+action("sim_templates_save","ذخیره قالب‌های سیم‌کارت","primary"),"stackform")+(val("sim_templates_result")?notice(val("sim_templates_result"),val("sim_templates_result").startsWith("قالب‌ها ذخیره")?"ok":"warn"):"")
+const patternSection=page==="patterns"?section("patterns",provider==="sim"?"قالب‌های پیامک سیم‌کارت":provider==="faraz"?"مدیریت پترن‌های فراز":"مدیریت قالب‌های پیامک",provider==="sim"?"قالب‌های اشتراک، پرداخت، اختلال و پنج رویداد پشتیبانی از همین بخش مدیریت می‌شوند. متغیرها هنگام ارسال با اطلاعات واقعی همان رویداد جایگزین می‌شوند.":provider==="faraz"?"پترن‌های فعال فراز به‌صورت خودکار بر اساس متن و متغیرها تشخیص داده می‌شوند؛ انتخاب دستی اولویت دارد.":"سامانه ارسال و قالب‌های متنی را از این بخش مدیریت کنید.",providerSettingsForm+(provider==="sim"?
+ '<p class="hint">تمام ۱۳ رویداد اشتراک و پشتیبانی به‌همراه قالب مستقل تمدید پرداخت، داخل D1 نگهداری می‌شوند و به کد پترن فراز وابسته نیستند. پیامک‌ها با صف کنترل‌شده سیم‌کارت ارسال می‌شوند.</p>'+form('<div class="pattern-grid">'+simTemplateFields+'</div>'+action("sim_templates_save","ذخیره قالب‌های سیم‌کارت","primary"),"stackform")+(val("sim_templates_result")?notice(val("sim_templates_result"),val("sim_templates_result").startsWith("قالب‌ها ذخیره")?"ok":"warn"):"")
  :provider==="faraz"?
  form(action("faraz_patterns","دریافت و تشخیص پترن‌های فراز","primary"),"rowform")+'<p class="hint">فعال: '+num(ps.length)+' · در انتظار: '+num(autoReport.pending)+' · رد شده: '+num(autoReport.rejected)+' · تشخیص خودکار: '+num(autoReport.matched)+'</p><p class="hint">صفحات بررسی‌شده: '+num(autoReport.pagesScanned)+' / '+(autoReport.totalPages?num(autoReport.totalPages):"نامشخص")+'</p><p class="hint">آخرین بررسی: '+esc(date(val("pattern_refresh_at")))+'</p>'+(val("pattern_refresh_error")?notice(val("pattern_refresh_error"),"bad"):"")+(autoReport.incomplete?notice("صفحه‌بندی فراز کامل تأیید نشد"+(autoReport.duplicatePage?"؛ پاسخ صفحه "+num(autoReport.duplicatePage)+" تکراری بود":"؛ دریافت همه صفحات تأیید نشد")+". فقط پترن‌های تأییدشده قابل استفاده‌اند.","warn"):"")+(autoReport.ambiguities?.length?notice("نیازمند انتخاب دستی: "+autoReport.ambiguities.join("، "),"warn"):"")+form('<div class="pattern-grid">'+patternFields+'</div>'+action("faraz_save","ذخیره پترن‌ها","primary"),"stackform")
  :notice("برای SMS.ir قالب‌های متنی در بخش تنظیمات پیامک قرار دارند.","neutral"))):"";
@@ -905,7 +917,7 @@ const testKinds=page==="test"?Object.keys(templates).filter(k=>{
   const code=manual || (val("pattern_auto_enabled")!=="0"?val("pattern_auto:"+k):"");
   return Boolean(code&&ps.some(p=>p.code===code));
 }):[];
-const testSection=page==="test"&&provider==="sim"?section("test","تست پیامک سیم‌کارت","ابتدا اتصال پنل cPanel و آنلاین بودن گوشی را بررسی کنید؛ ارسال آزمایشی فقط به شماره‌ای انجام می‌شود که مجاز به دریافت آن هستید.",form('<input type="hidden" name="request_id" value="'+esc(crypto.randomUUID())+'"><label class="field">قالب اشتراک<select name="kind">'+opts(SIM_SUBSCRIPTION_KEYS.map(k=>[k,labels[k]||k]),"activated")+'</select></label><label class="field">شماره گیرنده<input name="mobile" type="tel" required></label><label class="switchline"><input type="checkbox" name="confirm" value="1" required> ارسال نمونه همین قالب به این شماره مجاز است.</label>'+action("test","ارسال تست همین قالب","primary"),"stackform")+'<p class="hint">توجه: پیامک‌های تستی هم در سقف محدودیت درگاه cPanel حساب می‌شوند؛ تست‌های مکرر به یک شماره ممکن است پیامک اشتراک همان شماره را به صف تلاش مجدد منتقل کنند.</p>'+form(action("sim_health","بررسی اتصال درگاه و گوشی","secondary"),"rowform")+(val("sim_health_result")?notice(val("sim_health_result"),(val("sim_health_result").startsWith("اتصال موفق")||val("sim_health_result").startsWith("اتصال Worker تأیید شد"))?"ok":"warn"):"")+(test?notice(explain(test),"neutral"):"")+'<p><a href="/?page=delivery&amp;kind=sim_test">گزارش تحویل آزمایشی</a></p>'):page==="test"?section("test","تست پیامک فراز","فقط فراز و فقط یک گیرنده. این فرم برای پترن فعال است؛ ارسال متن آزاد روی خط فعلی تأیید نشده.",
+const testSection=page==="test"&&provider==="sim"?section("test","تست پیامک سیم‌کارت","ابتدا اتصال پنل cPanel و آنلاین بودن گوشی را بررسی کنید؛ ارسال آزمایشی فقط به شماره‌ای انجام می‌شود که مجاز به دریافت آن هستید.",form('<input type="hidden" name="request_id" value="'+esc(crypto.randomUUID())+'"><label class="field">قالب اشتراک<select name="kind">'+opts(SIM_TEMPLATE_KEYS.map(k=>[k,labels[k]||k]),"activated")+'</select></label><label class="field">شماره گیرنده<input name="mobile" type="tel" required></label><label class="switchline"><input type="checkbox" name="confirm" value="1" required> ارسال نمونه همین قالب به این شماره مجاز است.</label>'+action("test","ارسال تست همین قالب","primary"),"stackform")+'<p class="hint">توجه: پیامک‌های تستی هم در سقف محدودیت درگاه cPanel حساب می‌شوند؛ تست‌های مکرر به یک شماره ممکن است پیامک اشتراک همان شماره را به صف تلاش مجدد منتقل کنند.</p>'+form(action("sim_health","بررسی اتصال درگاه و گوشی","secondary"),"rowform")+(val("sim_health_result")?notice(val("sim_health_result"),(val("sim_health_result").startsWith("اتصال موفق")||val("sim_health_result").startsWith("اتصال Worker تأیید شد"))?"ok":"warn"):"")+(test?notice(explain(test),"neutral"):"")+'<p><a href="/?page=delivery&amp;kind=sim_test">گزارش تحویل آزمایشی</a></p>'):page==="test"?section("test","تست پیامک فراز","فقط فراز و فقط یک گیرنده. این فرم برای پترن فعال است؛ ارسال متن آزاد روی خط فعلی تأیید نشده.",
 (testKinds.length&&selected?form('<input type="hidden" name="request_id" value="'+esc(crypto.randomUUID())+'"><label class="field">شماره گیرنده<input name="mobile" type="tel" inputmode="tel" required placeholder="09123456789"></label><label class="field">رویداد دارای پترن فعال<select name="kind">'+opts(testKinds.map(k=>[k,labels[k]||k]),testKinds.includes("activated")?"activated":testKinds[0])+'</select></label><label class="switchline"><input type="checkbox" name="confirm" value="1" required>ارسال فقط یک پیام آزمایشی را تأیید می‌کنم</label><div>'+action("faraz_test","ارسال یک پیام آزمایشی فراز","primary")+'</div>',"stackform"):
 notice("برای تست، خط فراز و حداقل یک پترن فعال را در بخش پترن‌ها تنظیم کنید.","warn"))+
 (test?notice(explain(test),testOk||test.startsWith("فراز پذیرفت")?"ok":"warn"):"")+
@@ -918,7 +930,7 @@ const directoryRows=directory?directory.phones.map(m=>({mobile:m,status:director
 const visibleContacts=directoryRows.filter(x=>!["registered","pending","unknown"].includes(contactFilter)||x.status===contactFilter);
 const contactList=directory?'<div class="section-head" style="margin-top:24px"><h2>فهرست شماره‌های مشترکین</h2><p>اطلاعات زنده SolidLayer و وضعیت مشاهده‌شده در دفترچه فراز؛ شماره‌های تکراری یک‌بار نمایش داده می‌شوند.</p></div><div class="metrics">'+stat("شماره معتبر",num(directoryRows.length),"در فهرست دریافتی")+stat("ثبت شده در فراز",directory.remote===null?"—":num(directoryRows.filter(x=>x.status==="registered").length),"تأیید از دفترچه","positive")+stat("ثبت نشده",directory.remote===null?"—":num(directoryRows.filter(x=>x.status==="pending").length),"در دفترچه یافت نشد","warning")+'</div>'+(directory.sourceError?notice("فهرست SolidLayer ممکن است ناقص باشد: "+explain(directory.sourceError),"bad"):"")+(directory.remoteError?notice("وضعیت ثبت مخاطبان قابل تأیید نیست: "+explain(directory.remoteError),"warn"):"")+'<div class="filters">'+[["all","همه شماره‌ها"],["registered","ثبت شده"],["pending","ثبت نشده"],["unknown","نامشخص"]].map(([v,t])=>'<a class="'+(contactFilter===v?"active":"")+'" href="/?page=contacts&amp;contacts='+v+'">'+t+'</a>').join("")+'</div><div class="tablewrap"><table><thead><tr><th>ردیف</th><th>شماره موبایل</th><th>وضعیت دفترچه فراز</th></tr></thead><tbody>'+visibleContacts.map((x,i)=>'<tr><td data-label="ردیف">'+num(i+1)+'</td><td data-label="شماره موبایل"><bdi dir="ltr">'+esc(x.mobile)+'</bdi></td><td data-label="وضعیت">'+tag(x.status==="registered"?"ثبت شده":x.status==="pending"?"ثبت نشده":"نامشخص",x.status==="registered"?"ok":x.status==="pending"?"warn":"neutral")+'</td></tr>').join("")+'</tbody></table>'+(visibleContacts.length?"":'<div class="empty">شماره‌ای برای نمایش وجود ندارد.</div>')+'</div><p class="hint">این فهرست فقط در پنل احراز هویت‌شده نمایش داده می‌شود و مشاهده آن پیامکی ارسال نمی‌کند.</p>':"";
 const bookSection=page==="contacts"?section("contacts","دفترچه تلفن فراز","شماره‌های معتبر مشترکین، بدون ثبت تکراری یا ارسال پیامک گروهی.",'<div class="twocol"><div class="info"><h3>'+esc(bookTitle)+'</h3><div class="kv"><span>شناسه دفترچه</span><bdi>'+esc(val("phonebook_id")||"هنوز ایجاد نشده")+'</bdi></div><div class="kv"><span>شماره‌های تأیید شده</span><b>'+esc(val("phonebook_count")?num(val("phonebook_count")):"—")+' / '+esc(val("phonebook_total")?num(val("phonebook_total")):"—")+'</b></div><div class="kv"><span>آخرین بررسی موفق</span><b>'+esc(date(val("phonebook_last_sync")))+'</b></div>'+form(action("phonebook_refresh","همگام‌سازی دفترچه","primary"),"rowform")+'</div><div class="info">'+form('<label class="switchline"><input type="checkbox" name="phonebook_enabled" value="1" '+(val("phonebook_enabled")!=="0"?"checked":"")+'> همگام‌سازی خودکار شماره‌ها</label>'+action("phonebook_save","ذخیره"),"stackform")+'<p class="hint">فقط شماره موبایل و عنوان عمومی مشترک ذخیره می‌شود. هیچ مخاطب قبلی حذف نمی‌شود.</p></div></div>'+(val("phonebook_progress")?notice(val("phonebook_progress"),"neutral"):"")+(val("phonebook_error")?notice(explain(val("phonebook_error")),"bad"):"")+contactList):"";
-const supportSection=page==="support"?section("support","پشتیبانی و اطلاع‌رسانی","۱۴ پیش‌نویس بازنویسی‌شده. نام پنل در پیام «بلو پنل» است؛ در توضیح ثبت، کاربرد واقعی سرویس VPN به فراز اعلام می‌شود.",'<p class="hint">دامنهٔ ارسالی برای بررسی فراز: <bdi dir="ltr">'+esc(new URL(FARAZ_WEBSITE).hostname)+'</bdi></p>'+form(action("support_refresh","بررسی وضعیت تأیید پترن‌ها"),"rowform")+'<div class="pattern-grid">'+Object.entries(messageDrafts).map(([k,d])=>{const p=draftStatus[k],submitted=val(supportMarker(k));return '<div class="pattern"><div class="pattern-title"><b>'+esc(d.label)+'</b>'+tag(p?.status==="active"?"تأیید شده":p?.status==="rejected"?"رد شده":p?.status||submitted||"پیش‌نویس",p?.status==="active"?"ok":p?.status==="rejected"?"bad":"warn")+'</div><p class="preview">'+esc(d.text)+'</p>'+(p?.code?'<p class="hint"><bdi>'+esc(p.code)+'</bdi></p>':'')+(!p&&!submitted?form('<input type="hidden" name="draft" value="'+esc(k)+'"><input type="hidden" name="draft_revision" value="'+esc(supportRevision)+'"><label class="switchline"><input type="checkbox" name="confirm_review" value="1" required> ارسال این پیش‌نویس و توضیح کاربرد واقعی آن برای بررسی فراز را تأیید می‌کنم.</label>'+action("support_register","ارسال برای بررسی فراز"),"stackform"):"")+(k==="welcome"||k==="disabled"?'<p class="hint">پس از تأیید، در بخش پترن‌ها به رویداد خودکار متصل کنید.</p>':'') +(k==="paid_renewal"?'<p class="hint">متغیر link، نشانی کامل درگاه CubePay است. ثبت درخواست هیچ فاکتور یا پیامکی نمی‌سازد.</p>':'')+'</div>';}).join("")+'</div><details><summary>ارسال دستی پیام پشتیبانی</summary>'+form('<input type="hidden" name="sim_request_id" value="'+esc(crypto.randomUUID())+'"><label class="field">نوع اطلاع‌رسانی<select name="support_kind">'+opts(supportKeys.map(k=>[k,messageDrafts[k].label]),"ticket_received")+'</select></label><label class="field">شماره موبایل<input name="mobile" type="tel" required placeholder="09123456789"></label><label class="field">شناسه درخواست (برای پیام‌های تیکت)<input name="ticket_id" maxlength="40"></label><label class="field">نام کاربری اشتراک (برای پیام‌های اختلال)<input name="username" maxlength="40"></label><label class="switchline"><input type="checkbox" name="confirm" value="1" required> رویداد واقعاً اتفاق افتاده و ارسال به این شماره را تأیید می‌کنم</label>'+action("support_send","ارسال پیام پشتیبانی","primary"),"stackform")+'</details>'+(val("support_result")?notice(explain(val("support_result"))):"")):"";
+const supportSection=page==="support"?section("support","پشتیبانی و اطلاع‌رسانی","۵ قالب پشتیبانی و ۸ رویداد اشتراک، به‌همراه لینک تمدید، برای سیم‌کارت قابل ویرایش و ارسال هستند.",'<p class="hint">دامنهٔ ارسالی برای بررسی فراز: <bdi dir="ltr">'+esc(new URL(FARAZ_WEBSITE).hostname)+'</bdi></p>'+form(action("support_refresh","بررسی وضعیت تأیید پترن‌ها"),"rowform")+'<div class="pattern-grid">'+Object.entries(messageDrafts).map(([k,d])=>{const p=draftStatus[k],submitted=val(supportMarker(k));return '<div class="pattern"><div class="pattern-title"><b>'+esc(d.label)+'</b>'+tag(p?.status==="active"?"تأیید شده":p?.status==="rejected"?"رد شده":p?.status||submitted||"پیش‌نویس",p?.status==="active"?"ok":p?.status==="rejected"?"bad":"warn")+'</div><p class="preview">'+esc(d.text)+'</p>'+(p?.code?'<p class="hint"><bdi>'+esc(p.code)+'</bdi></p>':'')+(!p&&!submitted?form('<input type="hidden" name="draft" value="'+esc(k)+'"><input type="hidden" name="draft_revision" value="'+esc(supportRevision)+'"><label class="switchline"><input type="checkbox" name="confirm_review" value="1" required> ارسال این پیش‌نویس و توضیح کاربرد واقعی آن برای بررسی فراز را تأیید می‌کنم.</label>'+action("support_register","ارسال برای بررسی فراز"),"stackform"):"")+(k==="welcome"||k==="disabled"?'<p class="hint">پس از تأیید، در بخش پترن‌ها به رویداد خودکار متصل کنید.</p>':'') +(k==="paid_renewal"?'<p class="hint">متغیر link، نشانی کامل درگاه CubePay است. ثبت درخواست هیچ فاکتور یا پیامکی نمی‌سازد.</p>':'')+'</div>';}).join("")+'</div><details><summary>ارسال دستی پیام پشتیبانی</summary>'+form('<input type="hidden" name="sim_request_id" value="'+esc(crypto.randomUUID())+'"><label class="field">نوع اطلاع‌رسانی<select name="support_kind">'+opts(supportKeys.map(k=>[k,messageDrafts[k].label]),"ticket_received")+'</select></label><label class="field">شماره موبایل<input name="mobile" type="tel" required placeholder="09123456789"></label><label class="field">شناسه درخواست (برای پیام‌های تیکت)<input name="ticket_id" maxlength="40"></label><label class="field">نام کاربری اشتراک (برای پیام‌های اختلال)<input name="username" maxlength="40"></label><label class="switchline"><input type="checkbox" name="confirm" value="1" required> رویداد واقعاً اتفاق افتاده و ارسال به این شماره را تأیید می‌کنم</label>'+action("support_send","ارسال پیام پشتیبانی","primary"),"stackform")+'</details>'+(val("support_result")?notice(explain(val("support_result"))):"")):"";
 const logSection=page==="logs"?section("logs","تاریخچه رویدادها","حداکثر ۵۰ رویداد آخر در فیلتر انتخاب‌شده. پذیرش API به معنای تحویل قطعی نیست.",'<div class="filters">'+[["all","همه"],["accepted","پذیرفته شده"],["uncertain","نامشخص"],["skipped","ارسال نشده"]].map(([v,t])=>'<a class="'+(filter===v?"active":"")+'" href="?page=logs&amp;state='+v+'">'+t+'</a>').join("")+'</div>'+(rows?'<div class="tablewrap"><table><thead><tr><th>رویداد</th><th>وضعیت / جزئیات</th><th>سامانه</th><th>زمان (تهران)</th></tr></thead><tbody>'+rows+'</tbody></table></div>':'<div class="empty">رویدادی برای نمایش وجود ندارد.</div>')):"";
 
 const customerSection=page==="customers"?await (async()=>{
