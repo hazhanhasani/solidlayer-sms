@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.6
+- Add a compatibility bridge for older five-file cPanel updaters.
+- Accept both the legacy five-file manifest and the current six-file manifest.
+- Apply only files declared in the manifest, while retaining checksum verification and rollback.
+- Prevent the dashboard from showing a Cron command before cron.php is installed.
+- After 1.0.6 is installed, a subsequent 1.0.7 update adds cron.php.
+
 ## 1.0.5
 - Detect the actual cPanel PHP CLI binary and absolute cron.php path from the installed panel.
 - Show a ready-to-copy one-minute Cron Jobs command and the latest protected cron heartbeat.
