@@ -1,14 +1,14 @@
 {
   "product": "SolidLayer SIM Gateway",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "min_php": "8.1.0",
   "branch": "main",
   "files": {
-    "app.php": "bbfc4bbb9fbf7cf36305a94fb79c8745a6aff09bca92676184fab885bda20c94",
-    "api.php": "c52dc8be6561b9470978a59e5ded77024d4f89300cb7b50661632e8ee2f693fd",
-    "bootstrap.php": "62e0356dca6a933a6ea8ce0bdcef4ace6162bf4eb1cc4bb84de1bf0bb3e08e04",
+    "app.php": "43fa9ee25da0f517f0ab1f7e3390e5c6d730c4d03ea9b785f2dbf5ffbc64b422",
+    "api.php": "f36f293299ab620dfa3a6be60fe0c028d96bbeaa7f81c5ebf8aa2bef36d229d2",
+    "bootstrap.php": "59b2571b3587af35ea66517379a33d29282577b25081545e1ca91462bb809dbd",
     "style.css": "0f017f728a09f6939992bfcd597461d72832eca1d6e989bb53430e12f6f3b04a",
-    "update.php": "cca05bef973e8a4b1ccea6afe42ba7ac601f9e55a394846865f6e3d8c26f8605"
+    "update.php": "a95cc06fb1151d36a583666931c2fd0730f2ee018c0026fc6045ff0d19d47f47"
   },
-  "release_notes": "نسخه ۱.۰.۲: سورس پنل در شاخه اصلی، بررسی نسخه از GitHub main، کنترل SHA-256 و پشتیبان‌گیری قبل از به‌روزرسانی. سازگار با نصب‌های نسخه ۱.۰.۱."
+  "release_notes": "نسخه ۱.۰.۳: جداسازی سهمیه پیامک آزمایشی از پیامک‌های واقعی، امکان تنظیم سقف‌های ارسال در پنل، حذف پیام‌های لغو یا منقضی‌شده از شمارنده محدودیت، نمایش علت و زمان رفع rate_limit و مهاجرت خودکار دیتابیس با پشتیبان‌گیری قبلی."
 }
