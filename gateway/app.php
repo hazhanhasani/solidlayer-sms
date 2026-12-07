@@ -75,7 +75,7 @@ try {
  $filters='<a href="?status=all#jobs">همه</a>';foreach($labels as $k=>$v)$filters.='<a href="?status='.h($k).'#jobs">'.h($v).'</a>';
  $new='';if(isset($_SESSION['new_key'])){$new='<div class="notice"><b>کلید محرمانه (فقط یک بار):</b><code dir="ltr">'.h($_SESSION['new_key']).'</code></div>';unset($_SESSION['new_key']);}
  $blocks='';foreach(sql($d,'SELECT mobile FROM sl_blocklist ORDER BY created DESC LIMIT 100')->fetchAll() as $b)$blocks.='<div class="blockrow"><bdi>'.h(mask($b['mobile'])).'</bdi>'.formBox('unblock','<input type="hidden" name="mobile" value="'.h($b['mobile']).'">','رفع مسدودی','inline').'</div>';
- $limitFields='<p>سهمیه پیامک‌های واقعی و آزمایشی جداست؛ پیام‌های لغوشده یا منقضی‌شده در سهمیه حساب نمی‌شوند.</p>'.
+ $limitFields=
   '<label>واقعی — سقف روزانه<input type="number" name="daily_limit" min="1" max="10000" value="'.(int)$limits['daily_limit'].'" required></label>'.
   '<label>واقعی — سقف در دقیقه<input type="number" name="minute_limit" min="1" max="60" value="'.(int)$limits['minute_limit'].'" required></label>'.
   '<label>واقعی — سقف هر شماره در ساعت<input type="number" name="recipient_hour_limit" min="1" max="100" value="'.(int)$limits['recipient_hour_limit'].'" required></label>'.
