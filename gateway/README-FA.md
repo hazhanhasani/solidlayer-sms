@@ -1,4 +1,4 @@
-# پنل SolidLayer SIM Gateway — نسخه 1.0.4
+# پنل SolidLayer SIM Gateway — نسخه 1.0.5
 
 پنل مستقل PHP/MySQL برای نصب روی cPanel و اتصال گوشی Android به‌عنوان SMS Gateway.
 
