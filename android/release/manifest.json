@@ -5,6 +5,6 @@
   "minSupportedVersionCode": 1,
   "apkUrl": "https://github.com/hazhanhasani/solidlayer-sms/releases/download/android-v1.0.3/SolidLayer-SMS-Gateway-v1.0.3.apk",
   "sha256": "c135a0c9187d1dc0de6f0a2b72a3b3f02dcd251da54205737c88f4a8c1437452",
-  "releaseNotes": "به‌روزرسانی نسخه 1.0.3؛ بررسی SHA-256 و گواهی امضای ثابت.",
+  "releaseNotes": "نسخه 1.0.3: راه‌اندازی خودکار سرویس پیامک پس از Restart و روشن‌شدن گوشی، سرویس Foreground با اعلان دائمی و پایداری بهتر در Android 14/15. در راه‌اندازی اولیه مجوز SMS و اعلان و مجوز نادیده‌گرفتن محدودیت باتری را تأیید کنید.",
   "updatedAt": "2026-12-07T23:15:29.873761+00:00"
 }
