@@ -29,3 +29,22 @@ export function patternSubmission(key){
     vars:[...d.text.matchAll(/%([a-zA-Z_][a-zA-Z_0-9]*)%/g)].map(([,v])=>({var:v,length:({link:250,username:64})[v]??40,type:'str'}))
   };
 }
+
+
+// Local SIM-gateway templates mirror the approved subscription events, but do not
+// depend on Faraz pattern IDs or provider-side approval.
+export const SIM_SUBSCRIPTION_KEYS=Object.freeze([
+  'welcome','activated','expired','limited','low','renewed','disabled','expiry_warning'
+]);
+const SIM_TEMPLATE_VARIABLES=Object.freeze([
+  'username','service','remaining_volume','expire_date','days_left'
+]);
+export function validateSimTemplate(key,text){
+  if(typeof text!=='string'||!text.trim()||[...text].length>500)throw Error('قالب باید بین ۱ تا ۵۰۰ نویسه باشد.');
+  const allowed=key==='paid_renewal'?['link']:SIM_SUBSCRIPTION_KEYS.includes(key)?SIM_TEMPLATE_VARIABLES:null;
+  if(!allowed)throw Error('رویداد قالب پیامک معتبر نیست.');
+  const vars=[...text.matchAll(/%([^%]+)%/g)].map(x=>x[1]);
+  if(vars.some(v=>!allowed.includes(v)))throw Error('قالب دارای متغیر ناشناخته است.');
+  if(key==='paid_renewal'&&(vars.length!==1||vars[0]!=='link'))throw Error('قالب تمدید باید دقیقاً یک متغیر %link% داشته باشد.');
+  return true;
+}
