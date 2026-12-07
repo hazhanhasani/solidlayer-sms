@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createHmac} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
 import worker from './worker.js';
-import {DRAFT_REVISION,PATTERN_DRAFTS,patternSubmission} from './pattern-drafts.mjs';
+import {DRAFT_REVISION,PATTERN_DRAFTS,patternSubmission,SIM_SUBSCRIPTION_KEYS,validateSimTemplate} from './pattern-drafts.mjs';
 import {activeRenewalPattern,TEMPLATE,REVIEW_TEMPLATE} from './renewal-pay.mjs';
 
 test('all 14 drafts use Blue Panel customer copy and identify the real service to the reviewer',()=>{
@@ -57,4 +57,14 @@ test('support page shows 14 drafts, rejects stale or unconfirmed posts and submi
     await post(DRAFT_REVISION,'1');await post(DRAFT_REVISION,'1');
     assert.deepEqual(requests,[patternSubmission('paid_renewal')]);
   }finally{globalThis.fetch=before;}
+});
+
+test('SIM subscription templates are independent from Faraz pattern IDs and validate their variables',()=>{
+  assert.equal(SIM_SUBSCRIPTION_KEYS.length,8);
+  for(const key of SIM_SUBSCRIPTION_KEYS)assert.equal(validateSimTemplate(key,PATTERN_DRAFTS[key].text),true);
+  assert.equal(validateSimTemplate('paid_renewal',PATTERN_DRAFTS.paid_renewal.text),true);
+  assert.throws(()=>validateSimTemplate('unknown','متن'),/رویداد قالب/);
+  assert.throws(()=>validateSimTemplate('welcome','سلام %unknown%'),/متغیر ناشناخته/);
+  assert.throws(()=>validateSimTemplate('paid_renewal','لینک %link% و %link%'),/دقیقاً یک/);
+  assert.throws(()=>validateSimTemplate('paid_renewal','لینک پرداخت'),/دقیقاً یک/);
 });
