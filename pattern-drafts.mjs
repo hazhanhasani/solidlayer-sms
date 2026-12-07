@@ -1,7 +1,8 @@
-export const DRAFT_REVISION = 'v4';
-export const FARAZ_WEBSITE = 'https://bot.blluepanel.ir';
+export const DRAFT_REVISION = 'v5';
+export const FARAZ_WEBSITE = 'https://shop.bluepanel.sbs';
 export const SMS_FOOTER = new URL(FARAZ_WEBSITE).hostname;
-const draft=(label,body)=>Object.freeze({label,text:'بلو پنل\n'+body+'\n'+SMS_FOOTER});
+// Keep the verified website as provider metadata, never append a legacy domain to SMS copy.
+const draft=(label,body)=>Object.freeze({label,text:'بلو پنل\n'+body});
 export const PATTERN_DRAFTS=Object.freeze({
   welcome:draft('ثبت اشتراک','اشتراک %username% ثبت شد. جزئیات را در حساب کاربری ببینید.'),
   activated:draft('فعال‌سازی اشتراک','اشتراک %username% فعال شد.'),
@@ -19,6 +20,8 @@ export const PATTERN_DRAFTS=Object.freeze({
   paid_renewal:draft('لینک پرداخت تمدید','تمدید ۳۰ روزهٔ اشتراک (۱۰۰۰ گیگابایت)\nقیمت اشتراک: ۲۰۰٬۰۰۰ تومان\nمبلغ نهایی در درگاه نمایش داده می‌شود.\nلینک پرداخت: %link%')
 });
 export const MANUAL_SUPPORT_KEYS=Object.freeze(['ticket_received','ticket_resolved','maintenance','restored','ticket_followup']);
+export const SIM_SUPPORT_KEYS=MANUAL_SUPPORT_KEYS;
+export const SIM_TEMPLATE_KEYS=Object.freeze([...SIM_SUBSCRIPTION_KEYS,...SIM_SUPPORT_KEYS]);
 export function patternSubmission(key){
   if(!Object.hasOwn(PATTERN_DRAFTS,key))throw Error('پترن ناشناخته');
   const d=PATTERN_DRAFTS[key],payment=key==='paid_renewal';
@@ -36,15 +39,22 @@ export function patternSubmission(key){
 export const SIM_SUBSCRIPTION_KEYS=Object.freeze([
   'welcome','activated','expired','limited','low','renewed','disabled','expiry_warning'
 ]);
-const SIM_TEMPLATE_VARIABLES=Object.freeze([
-  'username','service','remaining_volume','expire_date','days_left'
-]);
+const SIM_TEMPLATE_VARIABLES=Object.freeze(['username','service','remaining_volume','expire_date','days_left']);
+const SIM_SUPPORT_VARIABLES=Object.freeze({
+  ticket_received:['ticket_id'],ticket_followup:['ticket_id'],ticket_resolved:['ticket_id'],
+  maintenance:['username'],restored:['username']
+});
+const SIM_TEMPLATE_REQUIRED=Object.freeze({
+  welcome:['username'],activated:['username'],expired:['username'],limited:['username'],low:['username'],renewed:['username','expire_date'],disabled:['username'],expiry_warning:['username','expire_date'],
+  ticket_received:['ticket_id'],ticket_followup:['ticket_id'],ticket_resolved:['ticket_id'],maintenance:['username'],restored:['username']
+});
 export function validateSimTemplate(key,text){
   if(typeof text!=='string'||!text.trim()||[...text].length>500)throw Error('قالب باید بین ۱ تا ۵۰۰ نویسه باشد.');
-  const allowed=key==='paid_renewal'?['link']:SIM_SUBSCRIPTION_KEYS.includes(key)?SIM_TEMPLATE_VARIABLES:null;
+  const allowed=key==='paid_renewal'?['link']:SIM_SUBSCRIPTION_KEYS.includes(key)?SIM_TEMPLATE_VARIABLES:SIM_SUPPORT_VARIABLES[key]||null;
   if(!allowed)throw Error('رویداد قالب پیامک معتبر نیست.');
   const vars=[...text.matchAll(/%([^%]+)%/g)].map(x=>x[1]);
   if(vars.some(v=>!allowed.includes(v)))throw Error('قالب دارای متغیر ناشناخته است.');
   if(key==='paid_renewal'&&(vars.length!==1||vars[0]!=='link'))throw Error('قالب تمدید باید دقیقاً یک متغیر %link% داشته باشد.');
+  for(const required of SIM_TEMPLATE_REQUIRED[key]||[])if(!vars.includes(required))throw Error('قالب باید متغیر %'+required+'% را داشته باشد.');
   return true;
 }
