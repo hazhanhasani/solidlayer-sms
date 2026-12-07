@@ -68,7 +68,7 @@ function eligible(sub,id) {
   return sub && same(sub.id,id) && Number(sub.limit_usage) === QUOTA && expiry(sub);
 }
 export function activeRenewalPattern(patterns) {
-  const normalize = value => norm(value).replace(/https?:\\/\\/\\S+|(?:www\\.)?[a-z0-9.-]+\\.(?:ir|com|net|org|sbs|io)(?:\\/\\S*)?/gi,' ').replace(/\\s+/g,' ').trim();
+  const normalize = value => norm(value).replace(/https?:\/\/\S+|(?:www\.)?[a-z0-9.-]+\.(?:ir|com|net|org|sbs|io)(?:\/\S*)?/gi,' ').replace(/\s+/g,' ').trim();
   const exact = template=>patterns.filter(p=>p.status==='active' && /^[A-Za-z0-9_-]{1,80}$/.test(p.code) && normalize(p.text)===normalize(template));
   const preferred=exact(TEMPLATE);
   if(preferred.length)return preferred.length===1 ? preferred[0] : null;
