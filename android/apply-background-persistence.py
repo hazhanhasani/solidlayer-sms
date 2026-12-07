@@ -24,11 +24,12 @@ patch("app/src/main/AndroidManifest.xml", [
         '    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />\n'
         '    <uses-permission android:name="android.permission.WAKE_LOCK" />\n'
         '    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />\n'
-        '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />'
+        '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />\n'
+        '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING" />'
     ),
     (
         '        <service android:name=".GatewayService" android:exported="false" android:foregroundServiceType="remoteMessaging" />',
-        '        <service android:name=".GatewayService" android:exported="false" android:stopWithTask="false" android:foregroundServiceType="dataSync|remoteMessaging" />\n'
+        '        <service android:name=".GatewayService" android:exported="false" android:stopWithTask="false" android:foregroundServiceType="remoteMessaging" />\n'
         '        <receiver android:name=".BootReceiver" android:enabled="true" android:exported="false">\n'
         '            <intent-filter>\n'
         '                <action android:name="android.intent.action.BOOT_COMPLETED" />\n'
@@ -49,7 +50,7 @@ patch("app/src/main/java/ir/solidlayer/smsgateway/GatewayService.java", [
     ),
     (
         'if(Build.VERSION.SDK_INT>=34)startForeground(1,n,ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING);else startForeground(1,n);',
-        'if(Build.VERSION.SDK_INT>=35)startForeground(1,n,ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING);else if(Build.VERSION.SDK_INT>=34)startForeground(1,n,ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);else startForeground(1,n);'
+        'if(Build.VERSION.SDK_INT>=34)startForeground(1,n,ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING);else startForeground(1,n);'
     ),
     (
         'running=true;executor=Executors.newSingleThreadScheduledExecutor();executor.scheduleWithFixedDelay(this::tick,0,12,TimeUnit.SECONDS);return START_NOT_STICKY;',
@@ -97,7 +98,7 @@ patch("app/src/main/java/ir/solidlayer/smsgateway/MainActivity.java", [
     ),
     (
         'help.setText("برای تغییر سیم‌کارت، سیم‌کارت پیش‌فرض پیامک را در تنظیمات Android انتخاب کنید. سرویس با اعلان دائمی فعال می‌ماند؛ محدودیت باتری ممکن است اجرای پس‌زمینه را متوقف کند. به‌روزرسانی پس از تأیید شما توسط نصب‌کننده رسمی Android نصب می‌شود.");',
-        'help.setText("برای تغییر سیم‌کارت، سیم‌کارت پیش‌فرض پیامک را در تنظیمات Android انتخاب کنید. سرویس با اعلان دائمی در پس‌زمینه فعال می‌ماند و پس از راه‌اندازی مجدد گوشی، در صورت فعال بودن سرویس، دوباره شروع می‌شود. برای گوشی‌های Xiaomi، اجرای خودکار (Autostart) را روشن و Battery Saver را روی No restrictions بگذارید؛ برنامه را از فهرست برنامه‌های اخیر Force stop نکنید. به‌روزرسانی پس از تأیید شما توسط نصب‌کننده رسمی Android نصب می‌شود.");'
+        'help.setText("برای راه‌اندازی اولیه، یک‌بار سرویس را فعال کنید و مجوز SMS و اعلان را بدهید. پس از آن سرویس با اعلان دائمی فعال می‌ماند و بعد از Restart یا روشن‌شدن دوباره گوشی، خودکار شروع می‌شود. برای پایداری بیشتر، محدودیت باتری را روی Unrestricted/No restrictions بگذارید و در Xiaomi/Huawei/Oppo گزینه Autostart را فعال کنید. برنامه را Force stop نکنید؛ Android پس از Force stop عمداً شروع خودکار را مسدود می‌کند. نصب نسخه جدید همچنان نیازمند تأیید نصب‌کننده Android است.");'
     ),
 ])
 
