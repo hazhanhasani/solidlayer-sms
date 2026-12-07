@@ -4,6 +4,6 @@
   "min_php": "8.1.0",
   "branch": "gateway-release",
   "archive": "gateway/releases/1.0.0.zip",
-  "sha256": "4daff7ecba8f0e4b84e7b2f8fcf33d5ac73b395fad3ad831e7342e7d2447e687",
+  "sha256": "c23e1b9b811775400c55a703361929baf565f535904275e4fd4063b3a75454ce",
   "release_notes": "نسخه ۱.۰.۰: نصب‌کننده خودکار cPanel، ساخت خودکار جداول MySQL، اتصال API به Worker و به‌روزرسانی کنترل‌شده از GitHub."
 }
