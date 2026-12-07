@@ -20,8 +20,6 @@ export const PATTERN_DRAFTS=Object.freeze({
   paid_renewal:draft('لینک پرداخت تمدید','تمدید ۳۰ روزهٔ اشتراک (۱۰۰۰ گیگابایت)\nقیمت اشتراک: ۲۰۰٬۰۰۰ تومان\nمبلغ نهایی در درگاه نمایش داده می‌شود.\nلینک پرداخت: %link%')
 });
 export const MANUAL_SUPPORT_KEYS=Object.freeze(['ticket_received','ticket_resolved','maintenance','restored','ticket_followup']);
-export const SIM_SUPPORT_KEYS=MANUAL_SUPPORT_KEYS;
-export const SIM_TEMPLATE_KEYS=Object.freeze([...SIM_SUBSCRIPTION_KEYS,...SIM_SUPPORT_KEYS]);
 export function patternSubmission(key){
   if(!Object.hasOwn(PATTERN_DRAFTS,key))throw Error('پترن ناشناخته');
   const d=PATTERN_DRAFTS[key],payment=key==='paid_renewal';
@@ -39,6 +37,8 @@ export function patternSubmission(key){
 export const SIM_SUBSCRIPTION_KEYS=Object.freeze([
   'welcome','activated','expired','limited','low','renewed','disabled','expiry_warning'
 ]);
+export const SIM_SUPPORT_KEYS=MANUAL_SUPPORT_KEYS;
+export const SIM_TEMPLATE_KEYS=Object.freeze([...SIM_SUBSCRIPTION_KEYS,...SIM_SUPPORT_KEYS]);
 const SIM_TEMPLATE_VARIABLES=Object.freeze(['username','service','remaining_volume','expire_date','days_left']);
 const SIM_SUPPORT_VARIABLES=Object.freeze({
   ticket_received:['ticket_id'],ticket_followup:['ticket_id'],ticket_resolved:['ticket_id'],
