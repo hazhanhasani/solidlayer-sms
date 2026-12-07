@@ -707,7 +707,15 @@ const renewalDeps=e=>({db:e.DB,api:(...a)=>customerRequest(e.SOLIDLAYER_API_KEY,
 const renewalStates={creating:"در حال ساخت",invoice_review:"فاکتور نیازمند بررسی",invoice_rejected:"فاکتور رد شد",price_review:"مبلغ یا محیط پرداخت تأیید نشد",pending:"در انتظار پرداخت",verifying:"در حال استعلام",verify_review:"پرداخت نیازمند بررسی",expired:"منقضی یا لغوشده",paid:"پرداخت تأیید شد",applying:"در حال تمدید",fulfillment_review:"تمدید نیازمند بررسی",fulfilled:"تمدید شد"};
 const renewalSmsStates={not_sent:"ارسال نشده",sending:"در حال ارسال",accepted:"در صف یا پذیرفته‌شده؛ تحویل تأیید نشده",sent:"ارسال به شبکه سیم‌کارت",delivered:"تحویل قطعی",failed:"ارسال ناموفق",review:"نتیجه نامشخص؛ نیازمند بررسی"};
 export default {async scheduled(c,e,ctx){ctx.waitUntil(sync(e));ctx.waitUntil(salesReconcileOrders(e));ctx.waitUntil(salesReconcileWalletTopups(e));ctx.waitUntil(salesReconcileReferrals(e));if(e.CUBEPAY_API_TOKEN&&e.SOLIDLAYER_API_KEY)ctx.waitUntil(reconcileRenewals(renewalDeps(e)).catch(()=>console.error("Paid renewal reconciliation failed")));},async fetch(r,e){
-const requestUrl=new URL(r.url),publicPath=requestUrl.pathname;if(publicPath==="/cubepay/renewal"&&requestUrl.hostname==="shop.bluepanel.sbs"){
+const requestUrl=new URL(r.url),publicPath=requestUrl.pathname;
+if(publicPath==="/__health"){
+ let table=false,count=null,error=null;
+ try{
+  table=!!(await e.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='sms_paid_renewals'").first());
+  if(table){const row=await e.DB.prepare("SELECT COUNT(*) AS count FROM sms_paid_renewals").first();count=Number(row?.count??0);}
+ }catch(err){error=String(err?.message??err).slice(0,160);}
+ return Response.json({ok:table&&!error,worker:"solidlayer-sms",build:"2026-12-07.2",renewal_table:table,renewal_rows:count,error},{headers:{"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
+}if(publicPath==="/cubepay/renewal"&&requestUrl.hostname==="shop.bluepanel.sbs"){
   if(!e.CUBEPAY_API_TOKEN||!e.SOLIDLAYER_API_KEY)return new Response("Not available",{status:503,headers:{"Cache-Control":"no-store"}});
   try{return await renewalCallback({...renewalDeps(e),request:r});}catch{return new Response("در حال حاضر وضعیت پرداخت قابل بررسی نیست.",{status:503,headers:{"Cache-Control":"no-store"}});}
 }if(requestUrl.hostname==="shop.bluepanel.sbs"||requestUrl.hostname==="shop.blluepanel.ir"){if(publicPath==="/bluevpn"||publicPath==="/")return blueMiniPage(r);if(publicPath==="/bluevpn/api")return blueMiniData(r,e);return new Response("Not Found",{status:404,headers:{"Cache-Control":"no-store"}});}if(publicPath==="/telegram/sales/webhook")return salesTelegramWebhook(r,e);if(publicPath==="/cubepay/callback")return salesCubePayCallback(r,e);if(publicPath==="/bluevpn")return blueMiniPage(r);if(publicPath==="/bluevpn/api")return blueMiniData(r,e);
