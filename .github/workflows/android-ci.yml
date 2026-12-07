@@ -59,5 +59,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Worker syntax check
+        run: node --check worker.js
       - name: Worker adapter tests
         run: node --test sim-gateway.test.mjs pattern-drafts.test.mjs renewal-pay.test.mjs
