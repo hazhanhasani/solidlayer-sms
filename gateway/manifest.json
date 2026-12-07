@@ -4,11 +4,11 @@
   "min_php": "8.1.0",
   "branch": "main",
   "files": {
-    "app.php": "bbfc4bbb9fbf7cf36305a94fb79c8745a6aff09bca92676184fab885bda20c94",
-    "api.php": "c52dc8be6561b9470978a59e5ded77024d4f89300cb7b50661632e8ee2f693fd",
-    "bootstrap.php": "62e0356dca6a933a6ea8ce0bdcef4ace6162bf4eb1cc4bb84de1bf0bb3e08e04",
-    "style.css": "0f017f728a09f6939992bfcd597461d72832eca1d6e989bb53430e12f6f3b04a",
-    "update.php": "cca05bef973e8a4b1ccea6afe42ba7ac601f9e55a394846865f6e3d8c26f8605"
+    "app.php": "3c08ebfde92ab243ae74f3cc84611212da4edce0e7f5c43ed9452337eec96e50",
+    "api.php": "22fea233954d1f3f881d62aee57041ae5b8dc61c1fe4786a434ee6f3286d9be6",
+    "bootstrap.php": "c873109e09f7e47bccac41e1cc0619831ff604677b4042a2dd80b6eb266fd10c",
+    "style.css": "66cf2c8eca9f3daf9b2d10a03e9184c7b795fa6b8c6463d104445e610875d269",
+    "update.php": "0f30504b5c259d0dca850d8adc3a464fd75b43587cc5380531b5e3980534b363"
   },
   "release_notes": "نسخه ۱.۰.۲: سورس پنل در شاخه اصلی، بررسی نسخه از GitHub main، کنترل SHA-256 و پشتیبان‌گیری قبل از به‌روزرسانی. سازگار با نصب‌های نسخه ۱.۰.۱."
 }
