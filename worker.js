@@ -27,10 +27,13 @@ const put=(e,k,v)=>e.DB.prepare("INSERT INTO sms_settings VALUES (?,?) ON CONFLI
 function phone(s){s=String(s??"").replace(/[۰-۹]/g,c=>"۰۱۲۳۴۵۶۷۸۹".indexOf(c)).replace(/[٠-٩]/g,c=>"٠١٢٣٤٥٦٧٨٩".indexOf(c)).replace(/[\s-]/g,"").replace(/^(\+98|0098|98)/,"0");if(/^9\d{9}$/.test(s))s="0"+s;return /^09\d{9}$/.test(s)?s:null}
 async function send(e,mobile,message){const r=await fetch("https://api.sms.ir/v1/send/bulk",{method:"POST",signal:AbortSignal.timeout(10000),headers:{"X-API-KEY":e.SMS_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({lineNumber:Number(String(e.SMS_LINE_NUMBER).trim().replace(/^\+98/,"")),messageText:message,mobiles:[mobile]})});const j=await r.json();if(!r.ok||j.status!==1)throw Error("SMS.ir HTTP "+r.status+" status "+String(j.status));}
 async function renderSimTemplate(e,kind,u){
-  if(await get(e,"pattern:"+kind)==="__off")throw new ConfigError("ارسال این رویداد غیرفعال است");
-  const text=(await get(e,"template:"+kind))||templates[kind];
-  const ms=expiryMs(u);
-  const values={username:String(u.username??""),service:subscriptionName(u),remaining_volume:(Math.max(0,Number(u.limit_usage||0)-Number(u.total_usage||0))/1073741824).toFixed(2),expire_date:expiryDate(u),days_left:ms?String(Math.max(0,Math.ceil((ms-Date.now())/86400000))):""};
+  if(!SIM_SUBSCRIPTION_KEYS.includes(kind))throw new ConfigError("رویداد قالب سیم‌کارت معتبر نیست");
+  if(await get(e,"sim_template_enabled:"+kind)==="0")throw new ConfigError("قالب این رویداد غیرفعال است");
+  const text=(await get(e,"template:"+kind))||simTemplateDefaults[kind]||templates[kind];
+  try{validateSimTemplate(kind,text);}catch(err){throw new ConfigError("قالب سیم‌کارت نامعتبر است: "+String(err.message).slice(0,120));}
+  const normalized={...u,limit_usage:Number(u.limit_usage??u.limit??0),total_usage:Number(u.total_usage??u.usage??0),limit_expire:u.limit_expire??u.expiry??null,subscription_name:u.subscription_name??u.title,expire_date:u.expire_date||u.expiry_date||undefined};
+  const ms=expiryMs(normalized);
+  const values={username:String(normalized.username??""),service:subscriptionName(normalized),remaining_volume:(Math.max(0,normalized.limit_usage-normalized.total_usage)/1073741824).toFixed(2),expire_date:expiryDate(normalized),days_left:normalized.days_left??(ms?String(Math.max(0,Math.ceil((ms-Date.now())/86400000))):"")};
   return text.replace(/%([a-zA-Z_][a-zA-Z0-9_]*)%/g,(_,name)=>{if(!Object.hasOwn(values,name)||!values[name])throw new ConfigError("Missing SIM template variable: "+name);return values[name];});
 }
 async function trackedSimTest(e,f){
