@@ -31,13 +31,15 @@ export async function renewalSchema(db) {
     db.prepare(`CREATE TABLE IF NOT EXISTS sms_paid_renewals(
       id TEXT PRIMARY KEY, request_id TEXT NOT NULL UNIQUE, subscription_id TEXT NOT NULL, username TEXT NOT NULL,
       authority TEXT UNIQUE, state TEXT NOT NULL, sms_state TEXT NOT NULL DEFAULT 'not_sent', receipt TEXT,
-      base_expiry INTEGER, target_expiry INTEGER, charge_rial INTEGER, created INTEGER NOT NULL, updated INTEGER NOT NULL)`),
+      base_expiry INTEGER, target_expiry INTEGER, charge_rial INTEGER, created INTEGER NOT NULL, updated INTEGER NOT NULL, sms_checked INTEGER)`),
     db.prepare(`CREATE UNIQUE INDEX IF NOT EXISTS sms_paid_renewal_open ON sms_paid_renewals(subscription_id)
       WHERE state NOT IN ('fulfilled','expired','invoice_rejected')`),
     db.prepare('CREATE INDEX IF NOT EXISTS sms_paid_renewal_recent ON sms_paid_renewals(subscription_id,created DESC)'),
     db.prepare('CREATE TABLE IF NOT EXISTS sms_admin_customer_ops (request_id TEXT PRIMARY KEY, username TEXT NOT NULL, action TEXT NOT NULL, state TEXT NOT NULL, started INTEGER NOT NULL)'),
     db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS sms_admin_customer_lock ON sms_admin_customer_ops(username) WHERE state='processing'")
   ]);
+  const columns=(await db.prepare("PRAGMA table_info(sms_paid_renewals)").all()).results||[];
+  if(!columns.some(c=>c.name==="sms_checked")){try{await db.prepare("ALTER TABLE sms_paid_renewals ADD COLUMN sms_checked INTEGER").run();}catch(e){if(!/duplicate column/i.test(String(e?.message||e)))throw e;}}
 }
 export async function renewalHistory(db, id) {
   await renewalSchema(db);
@@ -61,17 +63,17 @@ export function activeRenewalPattern(patterns) {
   const beforeFooter=exact(REVIEW_TEMPLATE.slice(0,-(SMS_FOOTER.length+1)));
   return beforeFooter.length===1 ? beforeFooter[0] : null;
 }
-export async function startRenewal({db, api, patterns, line, cube, send, formatPhone, f, now=Date.now()}) {
+export async function startRenewal({db, api, patterns, line, cube, send, simSend:sendViaSim, formatPhone, f, now=Date.now()}) {
   const id = String(f.get('id')??''), username = String(f.get('username')??''), token = String(f.get('request_id')??'');
   if (f.get('confirm_send')!=='1' || !ID.test(id) || !validCustomerName(username) || !UUID.test(token))
     return 'فرم معتبر نیست یا ارسال تأیید نشده است.';
-  if (!/^\d{6,22}$/.test(line??'')) return 'ابتدا خط فراز را در پنل انتخاب کنید.';
+  if (!sendViaSim && !/^\d{6,22}$/.test(line??'')) return 'ابتدا خط فراز را در پنل انتخاب کنید.';
   const sub = await findSubscription(api, username);
   if (!eligible(sub,id) || revision(sub)!==f.get('revision')) return 'این اشتراک واجد شرایط طرح ۱۰۰۰ گیگابایت نیست یا مشخصات آن تغییر کرده است.';
   const mobile = formatPhone(sub.phone);
   if (!MOBILE.test(mobile??'')) return 'شمارهٔ ثبت‌شده برای اشتراک معتبر نیست.';
-  const pattern = activeRenewalPattern(await patterns());
-  if (!pattern) return 'پترن فعال و یکتای لینک تمدید در فراز پیدا نشد؛ فاکتور یا پیامک ساخته نشد.';
+  const pattern = sendViaSim ? null : activeRenewalPattern(await patterns());
+  if (!sendViaSim && !pattern) return 'پترن فعال و یکتای لینک تمدید در فراز پیدا نشد؛ فاکتور یا پیامک ساخته نشد.';
   await renewalSchema(db);
   const oid = 'renew-'+crypto.randomUUID().replace(/-/g,'');
   const slot = await run(db,"INSERT OR IGNORE INTO sms_paid_renewals (id,request_id,subscription_id,username,state,created,updated) VALUES (?,?,?,?,'creating',?,?)",oid,token,id,username,now,now);
@@ -102,13 +104,13 @@ export async function startRenewal({db, api, patterns, line, cube, send, formatP
   }
   await run(db,"UPDATE sms_paid_renewals SET authority=?,charge_rial=?,state='pending',sms_state='sending',updated=? WHERE id=?",d.authority,charge,now,oid);
   try {
-    const result=await send({code:pattern.code,attributes:{link:u.href},recipient:mobile,line_number:line,number_format:'english'});
+    const result=sendViaSim ? await sendViaSim(oid,mobile,TEMPLATE.replace('%link%',u.href)) : await send({code:pattern.code,attributes:{link:u.href},recipient:mobile,line_number:line,number_format:'english'});
     const receipt=/^[a-zA-Z0-9_-]{1,100}$/.test(String(result??'')) ? String(result) : null;
     await run(db,"UPDATE sms_paid_renewals SET sms_state='accepted',receipt=? WHERE id=?",receipt,oid);
-    return 'فراز پیامک لینک پرداخت را پذیرفت. تحویل به گوشی هنوز تأیید نشده است.';
+    return sendViaSim ? 'پیامک لینک پرداخت در صف درگاه سیم‌کارت ثبت شد؛ تحویل تأیید نشده است.' : 'فراز پیامک لینک پرداخت را پذیرفت. تحویل به گوشی هنوز تأیید نشده است.';
   } catch {
     await run(db,"UPDATE sms_paid_renewals SET sms_state='review' WHERE id=?",oid);
-    return 'نتیجهٔ ارسال فراز تأیید نشد. پیامک یا فاکتور دوباره ساخته نشد.';
+    return sendViaSim ? 'نتیجهٔ ارسال درگاه سیم‌کارت تأیید نشد. پیامک یا فاکتور دوباره ساخته نشد.' : 'نتیجهٔ ارسال فراز تأیید نشد. پیامک یا فاکتور دوباره ساخته نشد.';
   }
 }
 async function fulfill({db,api,row,now}) {
