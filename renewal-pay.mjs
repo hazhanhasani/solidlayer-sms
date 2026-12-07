@@ -10,6 +10,21 @@ export function renewalPatternDraft() {
   return {text:TEMPLATE,description:'BlueVPN - لینک اختصاصی پرداخت تمدید اشتراک موجود به شماره ثبت‌شده همان مشتری. لینک پویا فقط به درگاه CubePay می‌رود.',
     share:0,website:SMS_FOOTER,category:3,vars:[{var:'link',length:250,type:'str'}]};
 }
+export function validateRenewalSmsTemplate(template) {
+  const text=String(template??'');
+  if(!text.trim()||[...text].length>500)throw Error('قالب لینک پرداخت باید بین ۱ تا ۵۰۰ نویسه باشد.');
+  const vars=[...text.matchAll(/%([^%]+)%/g)].map(x=>x[1]);
+  if(vars.length!==1||vars[0]!=='link')throw Error('قالب لینک پرداخت باید دقیقاً یک متغیر %link% داشته باشد.');
+  return text;
+}
+export function renderRenewalSmsTemplate(template,link) {
+  const text=validateRenewalSmsTemplate(template);
+  const url=String(link??'');
+  if(!/^https:\/\/cubevps\.ir\/smspay\/pay\.php\?authority=[a-zA-Z0-9_-]{6,160}$/.test(url))throw Error('نشانی پرداخت معتبر نیست.');
+  const rendered=text.replace('%link%',url);
+  if([...rendered].length>500)throw Error('متن پیامک تمدید بیش از ۵۰۰ نویسه است.');
+  return rendered;
+}
 
 const TERM = 30 * 86400;
 const CUBE = 'https://cubevps.ir';
@@ -63,11 +78,12 @@ export function activeRenewalPattern(patterns) {
   const beforeFooter=exact(REVIEW_TEMPLATE.slice(0,-(SMS_FOOTER.length+1)));
   return beforeFooter.length===1 ? beforeFooter[0] : null;
 }
-export async function startRenewal({db, api, patterns, line, cube, send, simSend:sendViaSim, formatPhone, f, now=Date.now()}) {
+export async function startRenewal({db, api, patterns, line, cube, send, simSend:sendViaSim, simTemplate, formatPhone, f, now=Date.now()}) {
   const id = String(f.get('id')??''), username = String(f.get('username')??''), token = String(f.get('request_id')??'');
   if (f.get('confirm_send')!=='1' || !ID.test(id) || !validCustomerName(username) || !UUID.test(token))
     return 'فرم معتبر نیست یا ارسال تأیید نشده است.';
   if (!sendViaSim && !/^\d{6,22}$/.test(line??'')) return 'ابتدا خط فراز را در پنل انتخاب کنید.';
+  if (sendViaSim) { try { validateRenewalSmsTemplate(simTemplate || TEMPLATE); } catch { return 'قالب لینک پرداخت سیم‌کارت معتبر نیست؛ فاکتور یا پیامک ساخته نشد.'; } }
   const sub = await findSubscription(api, username);
   if (!eligible(sub,id) || revision(sub)!==f.get('revision')) return 'این اشتراک واجد شرایط طرح ۱۰۰۰ گیگابایت نیست یا مشخصات آن تغییر کرده است.';
   const mobile = formatPhone(sub.phone);
@@ -104,7 +120,7 @@ export async function startRenewal({db, api, patterns, line, cube, send, simSend
   }
   await run(db,"UPDATE sms_paid_renewals SET authority=?,charge_rial=?,state='pending',sms_state='sending',updated=? WHERE id=?",d.authority,charge,now,oid);
   try {
-    const result=sendViaSim ? await sendViaSim(oid,mobile,TEMPLATE.replace('%link%',u.href)) : await send({code:pattern.code,attributes:{link:u.href},recipient:mobile,line_number:line,number_format:'english'});
+    const result=sendViaSim ? await sendViaSim(oid,mobile,renderRenewalSmsTemplate(simTemplate || TEMPLATE,u.href)) : await send({code:pattern.code,attributes:{link:u.href},recipient:mobile,line_number:line,number_format:'english'});
     const receipt=/^[a-zA-Z0-9_-]{1,100}$/.test(String(result??'')) ? String(result) : null;
     await run(db,"UPDATE sms_paid_renewals SET sms_state='accepted',receipt=? WHERE id=?",receipt,oid);
     return sendViaSim ? 'پیامک لینک پرداخت در صف درگاه سیم‌کارت ثبت شد؛ تحویل تأیید نشده است.' : 'فراز پیامک لینک پرداخت را پذیرفت. تحویل به گوشی هنوز تأیید نشده است.';
