@@ -78,11 +78,12 @@ export function activeRenewalPattern(patterns) {
   const beforeFooter=exact(REVIEW_TEMPLATE.slice(0,-(SMS_FOOTER.length+1)));
   return beforeFooter.length===1 ? beforeFooter[0] : null;
 }
-export async function startRenewal({db, api, patterns, line, cube, send, simSend:sendViaSim, simTemplate, formatPhone, f, now=Date.now()}) {
+export async function startRenewal({db, api, patterns, line, cube, send, simSend:sendViaSim, simTemplate, simTemplateEnabled=true, formatPhone, f, now=Date.now()}) {
   const id = String(f.get('id')??''), username = String(f.get('username')??''), token = String(f.get('request_id')??'');
   if (f.get('confirm_send')!=='1' || !ID.test(id) || !validCustomerName(username) || !UUID.test(token))
     return 'فرم معتبر نیست یا ارسال تأیید نشده است.';
   if (!sendViaSim && !/^\d{6,22}$/.test(line??'')) return 'ابتدا خط فراز را در پنل انتخاب کنید.';
+  if (sendViaSim && simTemplateEnabled===false) return 'قالب لینک پرداخت سیم‌کارت غیرفعال است؛ فاکتور یا پیامک ساخته نشد.';
   if (sendViaSim) { try { validateRenewalSmsTemplate(simTemplate || TEMPLATE); } catch { return 'قالب لینک پرداخت سیم‌کارت معتبر نیست؛ فاکتور یا پیامک ساخته نشد.'; } }
   const sub = await findSubscription(api, username);
   if (!eligible(sub,id) || revision(sub)!==f.get('revision')) return 'این اشتراک واجد شرایط طرح ۱۰۰۰ گیگابایت نیست یا مشخصات آن تغییر کرده است.';
