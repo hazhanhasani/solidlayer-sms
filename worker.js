@@ -742,30 +742,6 @@ if(publicPath==="/__health"){
  }catch(err){error=String(err?.message??err).slice(0,160);}
  return Response.json({ok:table&&!error,worker:"solidlayer-sms",build:"2026-12-07.2",renewal_table:table,renewal_rows:count,error},{headers:{"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
 }
-if(publicPath==="/__sim-health"){
- const supplied=String(requestUrl.searchParams.get("token")||"");
- const [saved,expires]=await Promise.all([
-  e.DB.prepare("SELECT value FROM sms_settings WHERE key='sim_diag_hash'").first(),
-  e.DB.prepare("SELECT value FROM sms_settings WHERE key='sim_diag_exp'").first()
- ]);
- let digest="";
- if(/^[a-f0-9]{64}$/.test(supplied)){
-  const bytes=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(supplied));
-  digest=Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,"0")).join("");
- }
- if(!saved||!expires||Number(expires.value)<Date.now()||digest!==saved.value)return new Response("Not Found",{status:404,headers:{"Cache-Control":"no-store"}});
- await e.DB.batch([
-  e.DB.prepare("DELETE FROM sms_settings WHERE key='sim_diag_hash'"),
-  e.DB.prepare("DELETE FROM sms_settings WHERE key='sim_diag_exp'")
- ]);
- if(!simReady(e))return Response.json({ok:false,worker_configured:false,error:"SIM_GATEWAY_URL or SIM_GATEWAY_KEY missing or malformed"},{headers:{"Cache-Control":"no-store"}});
- try{
-  const h=await simHealth(e);
-  return Response.json({ok:h.enabled&&h.online_devices>0,worker:"solidlayer-sms",worker_configured:true,worker_authorized:true,gateway_enabled:h.enabled,online_devices:h.online_devices,error:null},{headers:{"Cache-Control":"no-store"}});
- }catch(err){
-  return Response.json({ok:false,worker:"solidlayer-sms",worker_configured:true,worker_authorized:false,error:String(err?.message??err).slice(0,120)},{headers:{"Cache-Control":"no-store"}});
- }
-}
 if(publicPath==="/cubepay/renewal"&&requestUrl.hostname==="shop.bluepanel.sbs"){
   if(!e.CUBEPAY_API_TOKEN||!e.SOLIDLAYER_API_KEY)return new Response("Not available",{status:503,headers:{"Cache-Control":"no-store"}});
   try{return await renewalCallback({...renewalDeps(e),request:r});}catch{return new Response("در حال حاضر وضعیت پرداخت قابل بررسی نیست.",{status:503,headers:{"Cache-Control":"no-store"}});}
