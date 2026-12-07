@@ -2,6 +2,7 @@ name: Android Signed Release
 on:
   push:
     tags: ['android-v*']
+    branches: ['android-v*']
   workflow_dispatch:
     inputs:
       tag_name:
@@ -87,7 +88,7 @@ jobs:
           TAG: ${{ steps.version.outputs.tag }}
           VERSION: ${{ steps.version.outputs.version }}
           APK_NAME: ${{ steps.apk.outputs.name }}
-        run: gh release create "$TAG" "$APK_NAME" --title "SolidLayer SMS Gateway Android $VERSION" --notes "نسخه امضاشده SolidLayer SMS Gateway برای اندروید؛ کنترل SHA-256 و گواهی امضای ثابت فعال است."
+        run: gh release create "$TAG" "$APK_NAME" --target "$GITHUB_SHA" --title "SolidLayer SMS Gateway Android $VERSION" --notes "نسخه امضاشده SolidLayer SMS Gateway برای اندروید؛ کنترل SHA-256 و گواهی امضای ثابت فعال است."
       - name: Update main-branch Android manifest
         env:
           GH_TOKEN: ${{ github.token }}
@@ -107,7 +108,7 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git fetch origin main
-          git checkout main
+          git checkout -B main origin/main
           git add android/release/manifest.json
           git commit -m "Publish Android release manifest $VERSION" || exit 0
           git push origin main
