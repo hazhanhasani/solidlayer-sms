@@ -1,0 +1,14 @@
+{
+  "product": "SolidLayer SIM Gateway",
+  "version": "1.0.1",
+  "min_php": "8.1.0",
+  "branch": "main",
+  "files": {
+    "app.php": "0bb0092d5fd5971446cff4a2409f8ededa74628934ea64ae4b5466b43b302b46",
+    "api.php": "c52dc8be6561b9470978a59e5ded77024d4f89300cb7b50661632e8ee2f693fd",
+    "bootstrap.php": "2544a9c52d35e1d923a8159cca990df7f756cd9bc0554b53c1a480fc1d231434",
+    "style.css": "ed4487ed6ebc7a5a9375525c3b319ff15d7e33049c96e807281f5b511556f8ce",
+    "update.php": "a6a0064a3c9dbd69c75ab9add6c7ac4da07a1d5d21044f608f7267f5086e3f75"
+  },
+  "release_notes": "نسخه ۱.۰.۱: نصب سریع cPanel، ساخت خودکار جداول MySQL، API برای Worker و به‌روزرسانی امن فایل‌به‌فایل از شاخه اصلی GitHub با SHA-256."
+}
