@@ -822,7 +822,7 @@ if(r.method==="POST"){if(r.headers.get("Origin")!==new URL(r.url).origin)return 
   let message="برای تمدید پیامکی، اتصال سامانه پیامک و CubePay و ورود دومرحله‌ای لازم است.";
   if(e.ADMIN_TOTP_SECRET&&e.SOLIDLAYER_API_KEY&&(useSim?simReady(e):e.FARAZ_API_KEY)&&e.CUBEPAY_API_TOKEN&&!String(e.CUBEPAY_API_TOKEN).startsWith("test_")){
     try{if(useSim){const h=await simHealth(e);if(!h.enabled||h.online_devices<1)throw Error("SIM gateway offline");}
-      message=await startRenewal({...renewalDeps(e),f,line:await get(e,"faraz_line"),patterns:async()=>(await rawPatterns(e)).patterns,formatPhone:phone,send:body=>faraz(e,"/ws/v1/sms/pattern",body),simTemplate:await get(e,"template:paid_renewal")||LEGACY_RENEW_SMS_TEMPLATE,...(useSim?{simSend:async(oid,mobile,msg)=>simSend(e,await simId("renewal:"+oid),mobile,msg)}:{})});}
+      message=await startRenewal({...renewalDeps(e),f,line:await get(e,"faraz_line"),patterns:async()=>(await rawPatterns(e)).patterns,formatPhone:phone,send:body=>faraz(e,"/ws/v1/sms/pattern",body),simTemplate:await get(e,"template:paid_renewal")||LEGACY_RENEW_SMS_TEMPLATE,simTemplateEnabled:(await get(e,"sim_template_enabled:paid_renewal"))!=="0",...(useSim?{simSend:async(oid,mobile,msg)=>simSend(e,await simId("renewal:"+oid),mobile,msg)}:{})});}
     catch{message="عملیات تأیید نشد؛ قبل از تکرار، وضعیت فاکتور را بررسی کنید.";}
   }
   const cid=String(f.get("id")||"");
