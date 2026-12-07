@@ -56,7 +56,10 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "code=$CODE" >> "$GITHUB_OUTPUT"
       - name: Extract Android source
-        run: mkdir -p android/project && tar -xzf android/source.tar.gz -C android/project
+        run: |
+          mkdir -p android/project
+          tar -xzf android/source.tar.gz -C android/project
+          python android/apply-background-persistence.py android/project
       - name: Build signed APK
         working-directory: android/project
         env:
