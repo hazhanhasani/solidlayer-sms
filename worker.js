@@ -28,9 +28,9 @@ const LEGACY_SMS_HOST=["bot","blluepanel","ir"].join(".");
 async function migrateSimTemplateText(e){
  const marker="sim_template_revision",current=await get(e,marker);if(current==="v5")return;
  const rows=(await e.DB.prepare("SELECT key,value FROM sms_settings WHERE key LIKE 'template:%'").all()).results||[];
- const escaped=LEGACY_SMS_HOST.replace(/[.*+?^${}()|[\\]\\\\]/g,"\\\\const put=(e,k,v)=>e.DB.prepare("INSERT INTO sms_settings VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(k,v).run();");
- const pattern=new RegExp("(?:https?:\\\\/\\\\/)?"+escaped+"(?:/[^\\\\s]*)?","gi");
- const ops=[];for(const row of rows){const old=String(row.value??""),clean=old.replace(pattern,"").replace(/[ \\t]+\\n/g,"\\n").replace(/\\n{3,}/g,"\\n\\n").trim();if(clean!==old)ops.push(e.DB.prepare("UPDATE sms_settings SET value=? WHERE key=?").bind(clean,row.key));}
+ const escaped=LEGACY_SMS_HOST.split(".").join("\\.");
+ const pattern=new RegExp("(?:https?:\\/\\/)?"+escaped+"(?:\\/[^\\s]*)?","gi");
+ const ops=[];for(const row of rows){const old=String(row.value??""),clean=old.replace(pattern,"").replace(/https?:\/\/[ \t]*\n/g,"\n").replace(/[ \t]+\n/g,"\n").replace(/\n{3,}/g,"\n\n").trim();if(clean!==old)ops.push(e.DB.prepare("UPDATE sms_settings SET value=? WHERE key=?").bind(clean,row.key));}
  ops.push(e.DB.prepare("INSERT INTO sms_settings VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(marker,"v5"));
  await e.DB.batch(ops);
 }
@@ -116,7 +116,7 @@ const legacyMessageDrafts={
 const oldSupportStatusKey="support_pattern_status:v2";
 const supportMarker=k=>"support_submit:"+supportRevision+":"+k;
 const supportStatusKey="support_pattern_status:"+supportRevision;
-const normalizeText=t=>String(t??"").replace(/https?:\\/\\/\\S+|(?:www\\.)?[a-z0-9.-]+\\.(?:ir|com|net|org|sbs|io)(?:\\/\\S*)?/gi," ").replace(/\\s+/g," ").trim();
+const normalizeText=t=>String(t??"").replace(/https?:\/\/\S+|(?:www\.)?[a-z0-9.-]+\.(?:ir|com|net|org|sbs|io)(?:\/\S*)?/gi," ").replace(/\s+/g," ").trim();
 const draftVars=t=>[...new Set([...t.matchAll(/%([a-zA-Z_][a-zA-Z0-9_]*)%/g)].map(x=>x[1]))];
 function patternRecord(p,fallback=""){p=decoded(p);for(let i=0;i<4&&p&&typeof p==="object"&&!Array.isArray(p)&&p.text==null;i++){const nested=p.data??p.pattern??p.result;if(nested==null)break;p=decoded(nested);}if(!p||typeof p!=="object"||Array.isArray(p))return null;const code=String(p.code??p.uid??fallback),text=String(p.text??""),status=String(p.status??"").toLowerCase().trim();if(!/^[A-Za-z0-9_-]{1,80}$/.test(code)||!text||!["active","pending","rejected"].includes(status))return null;return {code,text,status,vars:decoded(p.vars??[])};}
 function patternPage(raw,requestedPage=1,requestedLimit=100){
