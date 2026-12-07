@@ -306,14 +306,58 @@ async function refreshSimRenewalDelivery(e){
  }
 }
 async function refreshDelivery(e){await refreshSimDelivery(e);await refreshSimRenewalDelivery(e);const rows=(await e.DB.prepare("SELECT d.event_id,d.receipt FROM sms_event_debug d JOIN sms_events s ON s.id=d.event_id LEFT JOIN sms_delivery x ON x.event_id=d.event_id WHERE d.provider='faraz' AND d.receipt<>'' AND s.state='accepted' AND (x.checked IS NULL OR x.checked<?) AND COALESCE(x.status,'') NOT IN ('delivered','delivery-failure','send-failure','blacklist') ORDER BY COALESCE(x.checked,0) LIMIT 5").bind(Date.now()-300000).all()).results;for(const x of rows){let status="unknown",detail="";try{status=await deliveryStatus(e,x.receipt);}catch(err){detail=String(err.message).slice(0,200);}await e.DB.prepare("INSERT INTO sms_delivery VALUES (?,?,?,?) ON CONFLICT(event_id) DO UPDATE SET status=CASE WHEN excluded.status='unknown' THEN sms_delivery.status ELSE excluded.status END,checked=excluded.checked,detail=excluded.detail WHERE sms_delivery.status NOT IN ('delivered','delivery-failure','send-failure','blacklist')").bind(x.event_id,status,Date.now(),detail).run();}}
-async function queueRetry(e,key,kind,u){const snapshot=customerRow(u);await e.DB.batch([e.DB.prepare("INSERT OR IGNORE INTO sms_retry(event_id,kind,customer_id,mobile,attempts,next_at,state,detail) VALUES (?,?,?,?,0,?,'pending','HTTP 429')").bind(key,kind,snapshot.id,snapshot.mobile,Date.now()+120000),e.DB.prepare("INSERT OR IGNORE INTO sms_retry_context VALUES (?,?)").bind(key,JSON.stringify(snapshot))]);}
+async function queueRetry(e,key,kind,u,delay=120000,detail="HTTP 429"){
+ const snapshot=customerRow(u);
+ await e.DB.batch([
+  e.DB.prepare("INSERT OR IGNORE INTO sms_retry(event_id,kind,customer_id,mobile,attempts,next_at,state,detail) VALUES (?,?,?,?,0,?,'pending',?)").bind(key,kind,snapshot.id,snapshot.mobile,Date.now()+Math.max(0,delay),detail),
+  e.DB.prepare("INSERT OR IGNORE INTO sms_retry_context VALUES (?,?)").bind(key,JSON.stringify(snapshot))
+ ]);
+}
 function retryStillValid(x,u,expected,days,pct){if(!u||!expected||u.mobile!==x.mobile||u.expiry!==expected.expiry||u.limit!==expected.limit||u.username!==expected.username)return false;switch(x.kind){case "welcome":case "activated":case "renewed":return u.status==="active";case "disabled":return u.status==="disabled";case "expired":return u.status==="expired";case "limited":return u.status==="limited";case "low":return u.status==="active"&&pct>0&&u.limit>0&&u.limit!==1000*gb&&u.usage>=u.limit*pct/100&&u.usage<u.limit;case "expiry_warning":return u.status==="active"&&days>0&&u.expiry>Date.now()&&u.expiry-Date.now()<=days*86400000;default:return false;}}
-async function processRetries(e,activeIds,days,pct){if(await get(e,"enabled")!=="1"||(await get(e,"provider")||"sim")!=="faraz")return;
-await e.DB.prepare("UPDATE sms_retry SET state='uncertain',detail='اجرای قبلی ناتمام؛ تکرار خودکار متوقف شد' WHERE state='sending' AND next_at<?").bind(Date.now()-240000).run();
-const rows=(await e.DB.prepare("SELECT r.*,s.created,c.data expected FROM sms_retry r JOIN sms_events s ON s.id=r.event_id JOIN sms_retry_context c ON c.event_id=r.event_id WHERE r.state='pending' AND s.state='retry_pending' AND r.next_at<=? ORDER BY r.next_at LIMIT 3").bind(Date.now()).all()).results;
-for(const x of rows){const row=activeIds.has(x.customer_id)?await e.DB.prepare("SELECT data FROM sms_customers WHERE id=?").bind(x.customer_id).first():null;let u,expected;try{u=JSON.parse(row?.data||"null");expected=JSON.parse(x.expected);}catch{}const newer=await e.DB.prepare("SELECT COUNT(*) n FROM sms_events WHERE kind=? AND created>? AND substr(id,1,?)=?").bind(x.kind,x.created,x.customer_id.length+1,x.customer_id+":").first();if(Date.now()-x.created>1800000||newer.n||!retryStillValid(x,u,expected,days,pct)){await e.DB.batch([e.DB.prepare("UPDATE sms_retry SET state='cancelled',detail='رویداد قدیمی یا وضعیت اشتراک تغییر کرده است' WHERE event_id=?").bind(x.event_id),e.DB.prepare("UPDATE sms_events SET state='skipped_config' WHERE id=?").bind(x.event_id),e.DB.prepare("UPDATE sms_event_debug SET detail='تلاش مجدد لغو شد: وضعیت تغییر کرده یا رویداد قدیمی است' WHERE event_id=?").bind(x.event_id)]);continue;}
-const lock=await e.DB.prepare("UPDATE sms_retry SET state='sending',attempts=attempts+1,next_at=? WHERE event_id=? AND state='pending'").bind(Date.now(),x.event_id).run();if(!lock.meta.changes)continue;let state="accepted",detail="پذیرش فراز",receipt="";try{receipt=receiptId(await patternSend(e,x.mobile,x.kind,{username:u.username,subscription_name:u.title,limit_usage:u.limit,total_usage:u.usage,limit_expire:u.expiry,activated:u.status==="active",enabled:u.status!=="disabled",expire_date:u.expiry_date}));}catch(err){detail=String(err.message).slice(0,200);state=err.definiteReject&&err.httpStatus===429?(x.attempts<2?"pending":"failed"):err instanceof ConfigError?"cancelled":"uncertain";}
-await e.DB.batch([e.DB.prepare("UPDATE sms_retry SET state=?,detail=?,next_at=? WHERE event_id=?").bind(state,detail,Date.now()+Math.min(900000,120000*2**(x.attempts+1)),x.event_id),e.DB.prepare("UPDATE sms_events SET state=? WHERE id=?").bind(state==="pending"?"retry_pending":state==="cancelled"||state==="failed"?"skipped_config":state,x.event_id),e.DB.prepare("UPDATE sms_event_debug SET detail=?,receipt=? WHERE event_id=?").bind(detail,receipt,x.event_id)]);}}
+async function processRetries(e,activeIds,days,pct){
+ const provider=await get(e,"provider")||"sim";
+ if(await get(e,"enabled")!=="1"||!["sim","faraz"].includes(provider))return;
+ await e.DB.prepare("UPDATE sms_retry SET state='uncertain',detail='اجرای قبلی ناتمام؛ تکرار خودکار متوقف شد' WHERE state='sending' AND next_at<?").bind(Date.now()-240000).run();
+ const limit=provider==="sim"?2:3,maxAge=provider==="sim"?4*3600000:1800000;
+ const rows=(await e.DB.prepare("SELECT r.*,s.created,c.data expected FROM sms_retry r JOIN sms_events s ON s.id=r.event_id JOIN sms_retry_context c ON c.event_id=r.event_id JOIN sms_event_debug d ON d.event_id=r.event_id WHERE r.state='pending' AND s.state='retry_pending' AND d.provider=? AND r.next_at<=? ORDER BY r.next_at LIMIT ?").bind(provider,Date.now(),limit).all()).results;
+ for(const x of rows){
+  const row=activeIds.has(x.customer_id)?await e.DB.prepare("SELECT data FROM sms_customers WHERE id=?").bind(x.customer_id).first():null;
+  let u,expected;try{u=JSON.parse(row?.data||"null");expected=JSON.parse(x.expected);}catch{}
+  const newer=await e.DB.prepare("SELECT COUNT(*) n FROM sms_events WHERE kind=? AND created>? AND substr(id,1,?)=?").bind(x.kind,x.created,x.customer_id.length+1,x.customer_id+":").first();
+  if(Date.now()-x.created>maxAge||newer.n||!retryStillValid(x,u,expected,days,pct)){
+   await e.DB.batch([
+    e.DB.prepare("UPDATE sms_retry SET state='cancelled',detail='رویداد قدیمی یا وضعیت اشتراک تغییر کرده است' WHERE event_id=?").bind(x.event_id),
+    e.DB.prepare("UPDATE sms_events SET state='skipped_config' WHERE id=?").bind(x.event_id),
+    e.DB.prepare("UPDATE sms_event_debug SET detail='تلاش مجدد لغو شد: وضعیت تغییر کرده یا رویداد قدیمی است' WHERE event_id=?").bind(x.event_id)
+   ]);
+   continue;
+  }
+  const lock=await e.DB.prepare("UPDATE sms_retry SET state='sending',attempts=attempts+1,next_at=? WHERE event_id=? AND state='pending'").bind(Date.now(),x.event_id).run();
+  if(!lock.meta.changes)continue;
+  let state="accepted",detail=provider==="sim"?"در صف درگاه سیم‌کارت ثبت شد؛ تحویل تأیید نشده":"پذیرش فراز؛ تحویل تأیید نشده",receipt="",retryDelay=Date.now();
+  try{
+   if(provider==="sim"){
+    const simUser={username:u.username,subscription_name:u.title,limit_usage:u.limit,total_usage:u.usage,limit_expire:u.expiry,activated:u.status==="active",enabled:u.status!=="disabled",expired_at:u.status==="expired"?true:null,limited_at:u.status==="limited"?true:null,expire_date:u.expiry_date};
+    const message=await renderSimTemplate(e,x.kind,simUser);
+    receipt=await simId(x.event_id);
+    await simSend(e,receipt,x.mobile,message);
+   }else{
+    receipt=receiptId(await patternSend(e,x.mobile,x.kind,{username:u.username,subscription_name:u.title,limit_usage:u.limit,total_usage:u.usage,limit_expire:u.expiry,activated:u.status==="active",enabled:u.status!=="disabled",expire_date:u.expiry_date}));
+   }
+  }catch(err){
+   detail=String(err.message).slice(0,200);
+   if(err.definiteReject&&err.httpStatus===429){
+    state=x.attempts<4?"pending":"failed";
+    retryDelay=err.retryAfterMs??Math.min(3600000,120000*Math.pow(2,Math.min(5,x.attempts+1)));
+   }else state=err instanceof ConfigError?"cancelled":"uncertain";
+  }
+  await e.DB.batch([
+   e.DB.prepare("UPDATE sms_retry SET state=?,detail=?,next_at=? WHERE event_id=?").bind(state,detail,retryDelay,x.event_id),
+   e.DB.prepare("UPDATE sms_events SET state=? WHERE id=?").bind(state==="pending"?"retry_pending":state==="cancelled"||state==="failed"?"skipped_config":state,x.event_id),
+   e.DB.prepare("UPDATE sms_event_debug SET provider=?,detail=?,receipt=? WHERE event_id=?").bind(provider,detail,receipt,x.event_id)
+  ]);
+ }
+}
 async function telegram(e,message){if(!e.TELEGRAM_BOT_TOKEN||!e.TELEGRAM_CHAT_ID)throw Error("Secrets تلگرام تنظیم نشده‌اند");const r=await fetch("https://api.telegram.org/bot"+e.TELEGRAM_BOT_TOKEN+"/sendMessage",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:e.TELEGRAM_CHAT_ID,text:message}),redirect:"manual",signal:AbortSignal.timeout(8000)});let j;try{j=await r.json();}catch{}if(!r.ok||!j?.ok)throw Error("Telegram HTTP "+r.status);}
 async function adminMonitor(e){if(await get(e,"telegram_enabled")!=="1"||!e.TELEGRAM_BOT_TOKEN||!e.TELEGRAM_CHAT_ID)return;const last=Date.parse(await get(e,"telegram_check")||"");if(Date.now()-last<3600000)return;await put(e,"telegram_check",new Date().toISOString());const issues=[];if(await get(e,"last_sync_error"))issues.push("خطای همگام‌سازی");try{if((await get(e,"provider"))==="sim"){const h=await simHealth(e);if(!h.enabled||h.online_devices<1)issues.push("درگاه سیم‌کارت خاموش یا گوشی آفلاین است");}else{const b=balanceValues(await faraz(e,"/ws/v1/account/balance"));if(b.count!==null&&b.count<Number(await get(e,"telegram_low")||50))issues.push("اعتبار کمتر از آستانه تنظیم شده");}}catch{issues.push("خطای اتصال سامانه پیامک");}const failures=await e.DB.prepare("SELECT COUNT(*) n FROM sms_events WHERE state='uncertain' AND created>?").bind(Date.now()-3600000).first();if(failures.n>=3)issues.push("حداقل سه ارسال نامشخص در یک ساعت");if(issues.length)await telegram(e,"SolidLayer SMS\n"+issues.join("\n"));await put(e,"telegram_error","");}
 function safeInt(v,min,max,fallback){const n=Number(v);return Number.isInteger(n)&&n>=min&&n<=max?n:fallback;}
