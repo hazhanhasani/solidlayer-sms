@@ -37,14 +37,20 @@ async function renderSimTemplate(e,kind,u){
   return text.replace(/%([a-zA-Z_][a-zA-Z0-9_]*)%/g,(_,name)=>{if(!Object.hasOwn(values,name)||!values[name])throw new ConfigError("Missing SIM template variable: "+name);return values[name];});
 }
 async function trackedSimTest(e,f){
-  const mobile=phone(f.get("mobile")),token=String(f.get("request_id")||"");
+  const mobile=phone(f.get("mobile")),token=String(f.get("request_id")||""),kind=String(f.get("kind")||"activated");
+  if(!SIM_SUBSCRIPTION_KEYS.includes(kind))throw new ConfigError("نوع قالب آزمایشی معتبر نیست");
   if(!mobile||f.get("confirm")!=="1"||!/^[-a-f0-9]{36}$/.test(token)||!simReady(e))throw new ConfigError("شماره، تأیید ارسال یا تنظیمات درگاه سیم‌کارت نامعتبر است.");
   const health=await simHealth(e);if(!health.enabled)throw new ConfigError("درگاه cPanel غیرفعال است.");if(health.online_devices<1)throw new ConfigError("هیچ گوشی آنلاینی به درگاه متصل نیست.");
   const key="test:sim:"+token,receipt=await simId(key),now=Date.now();
   const inserted=await e.DB.prepare("INSERT OR IGNORE INTO sms_events VALUES (?,?,?,?)").bind(key,"sim_test","sending",now).run();
   if(!inserted.meta.changes)return "درخواست تکراری؛ پیام دیگری ثبت نشد.";
   let state="accepted",detail="در صف درگاه سیم‌کارت؛ تحویل تأیید نشده";
-  try{await simSend(e,receipt,mobile,"پیامک آزمایشی SolidLayer");}catch(err){state="uncertain";detail=String(err.message).slice(0,200);}
+  try{
+    const sample={username:"sample-user",subscription_name:"اشتراک آزمایشی",limit_usage:10*1073741824,total_usage:9*1073741824,limit_expire:Date.now()+3*86400000,activated:true,enabled:true};
+    const message=await renderSimTemplate(e,kind,sample);
+    await simSend(e,receipt,mobile,message);
+    detail="قالب «"+(labels[kind]||kind)+"» در صف درگاه سیم‌کارت ثبت شد؛ تحویل هنوز تأیید نشده";
+  }catch(err){state=err instanceof ConfigError?"skipped_config":"uncertain";detail=String(err.message).slice(0,200);}
   await e.DB.batch([e.DB.prepare("UPDATE sms_events SET state=? WHERE id=?").bind(state,key),e.DB.prepare("INSERT OR REPLACE INTO sms_event_debug(event_id,provider,detail,receipt) VALUES (?,?,?,?)").bind(key,"sim",detail,receipt)]);
   return detail;
 }
