@@ -820,7 +820,7 @@ if(publicPath==="/__health"){
   table=!!(await e.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='sms_paid_renewals'").first());
   if(table){const row=await e.DB.prepare("SELECT COUNT(*) AS count FROM sms_paid_renewals").first();count=Number(row?.count??0);}
  }catch(err){error=String(err?.message??err).slice(0,160);}
- return Response.json({ok:table&&!error,worker:"solidlayer-sms",build:"2026-12-07.2",renewal_table:table,renewal_rows:count,error},{headers:{"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
+ return Response.json({ok:table&&!error,worker:"solidlayer-sms",build:"2026-12-08.1",renewal_table:table,renewal_rows:count,error},{headers:{"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
 }
 if(publicPath==="/cubepay/renewal"&&requestUrl.hostname==="shop.bluepanel.sbs"){
   if(!e.CUBEPAY_API_TOKEN||!e.SOLIDLAYER_API_KEY)return new Response("Not available",{status:503,headers:{"Cache-Control":"no-store"}});
