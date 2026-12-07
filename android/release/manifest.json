@@ -1,10 +1,10 @@
 {
   "product": "SolidLayer SMS Gateway Android",
-  "versionCode": 0,
-  "versionName": "0.0.0",
+  "versionCode": 1000001,
+  "versionName": "1.0.1",
   "minSupportedVersionCode": 1,
-  "apkUrl": "",
-  "sha256": "",
-  "releaseNotes": "هنوز نسخه انتشار اندروید منتشر نشده است.",
-  "updatedAt": null
+  "apkUrl": "https://github.com/hazhanhasani/solidlayer-sms/releases/download/android-v1.0.1/SolidLayer-SMS-Gateway-v1.0.1.apk",
+  "sha256": "13dc50425b035c3b668e412d587c4b5e41dfbd793b1b9623e2e5d55c887cd385",
+  "releaseNotes": "به‌روزرسانی نسخه 1.0.1؛ بررسی SHA-256 و گواهی امضای ثابت.",
+  "updatedAt": "2026-12-07T21:24:16.259146+00:00"
 }
