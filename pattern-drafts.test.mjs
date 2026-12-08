@@ -2,16 +2,18 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHmac} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
-import worker from './worker.js';
-import {DRAFT_REVISION,PATTERN_DRAFTS,patternSubmission,SIM_SUBSCRIPTION_KEYS,SIM_SUPPORT_KEYS,SIM_TEMPLATE_KEYS,validateSimTemplate} from './pattern-drafts.mjs';
-import {activeRenewalPattern,TEMPLATE,REVIEW_TEMPLATE} from './renewal-pay.mjs';
+import worker, {renderSubscriptionTemplate} from './worker.js';
+import {DRAFT_REVISION,PATTERN_DRAFTS,LEGACY_PATTERN_DRAFTS,patternSubmission,SIM_SUBSCRIPTION_KEYS,SIM_SUPPORT_KEYS,SIM_TEMPLATE_KEYS,validateSimTemplate} from './pattern-drafts.mjs';
+import {activeRenewalPattern,TEMPLATE,REVIEW_TEMPLATE,LEGACY_TEMPLATE} from './renewal-pay.mjs';
 
-test('all 14 drafts use Blue Panel customer copy and identify the real service to the reviewer',()=>{
+test('all 14 drafts use the polished Blue Panel hierarchy and preserve legacy matching',()=>{
   const keys=Object.keys(PATTERN_DRAFTS);
   assert.equal(keys.length,14);
+  assert.equal(Object.keys(LEGACY_PATTERN_DRAFTS).length,14);
   for(const key of keys){
     const p=patternSubmission(key);
-    assert.match(p.text,/^بلو پنل\n/);
+    assert.match(p.text,/^🔵 بلو پنل \| /);
+    assert.ok([...p.text].length<=500);
     assert.doesNotMatch(p.text,/bot\.blluepanel\.ir/i);
     assert.equal(p.website,'shop.bluepanel.sbs');
     assert.match(p.description,/BlueVPN \(سرویس VPN/);
@@ -19,11 +21,12 @@ test('all 14 drafts use Blue Panel customer copy and identify the real service t
   }
   assert.deepEqual(patternSubmission('paid_renewal').vars,[{var:'link',length:250,type:'str'}]);
   assert.throws(()=>patternSubmission('__proto__'));
-  const r={status:'active',code:'new',text:REVIEW_TEMPLATE},old={status:'active',code:'old',text:TEMPLATE};
-  assert.equal(activeRenewalPattern([r,old]).code,'old');
-  assert.equal(activeRenewalPattern([{...r,status:'rejected'}]),null);
-  assert.equal(activeRenewalPattern([r]).code,'new');
-  assert.equal(activeRenewalPattern([{...r,text:r.text+'\nhttps://old.example.ir'}]).code,'new');
+  const current={status:'active',code:'new',text:REVIEW_TEMPLATE},legacy={status:'active',code:'old',text:LEGACY_TEMPLATE};
+  assert.equal(activeRenewalPattern([legacy,current]).code,'new');
+  assert.equal(activeRenewalPattern([legacy]).code,'old');
+  assert.equal(activeRenewalPattern([{...current,status:'rejected'}]),null);
+  assert.equal(activeRenewalPattern([current]).code,'new');
+  assert.equal(activeRenewalPattern([{...current,text:current.text+'\nhttps://old.example.ir'}]).code,'new');
 });
 test('support page shows 14 drafts, rejects stale or unconfirmed posts and submits exactly one selected draft for review',async()=>{
   const sql=new DatabaseSync(':memory:');
@@ -74,6 +77,20 @@ test('SIM subscription and support templates are independent from Faraz pattern 
   assert.throws(()=>validateSimTemplate('paid_renewal','لینک پرداخت'),/دقیقاً یک/);
 });
 
+test('all default subscription templates render with real values and trimmed volume decimals',async()=>{
+  const db={prepare(){return {bind(){return {first:async()=>null};}};}};
+  const env={DB:db};
+  const sample={username:'sample-user',subscription_name:'اشتراک آزمایشی',limit_usage:10*1073741824,total_usage:9*1073741824,limit_expire:Math.floor((Date.now()+3*86400000)/1000),activated:true,enabled:true};
+  const rendered={};
+  for(const key of SIM_TEMPLATE_KEYS){
+    rendered[key]=await renderSubscriptionTemplate(env,key,sample,{ticket_id:'TK-12345'});
+    assert.match(rendered[key],/^🔵 بلو پنل \| /);
+    assert.doesNotMatch(rendered[key],/%[a-zA-Z_][a-zA-Z0-9_]*%/);
+    assert.ok([...rendered[key]].length<=500);
+  }
+  assert.match(rendered.low,/حجم باقی‌مانده: 1 گیگابایت/);
+  assert.match(rendered.ticket_received,/TK-12345/);
+});
 
 test('SIM support sends the editable stored template and migrates legacy message footers',async()=>{
   const sql=new DatabaseSync(':memory:');
@@ -94,6 +111,8 @@ test('SIM support sends the editable stored template and migrates legacy message
     provider:'sim',
     'template:welcome':'سلام\nhttps://'+oldHost,
     'template:ticket_received':'بلو پنل\nدرخواست %ticket_id% ثبت شد.',
+    'template:activated':LEGACY_PATTERN_DRAFTS.activated.text,
+    'template:paid_renewal':LEGACY_TEMPLATE,
     'sim_template_enabled:ticket_received':'1'
   }))sql.prepare('INSERT INTO sms_settings VALUES (?,?)').run(k,v);
   const env={ADMIN_PASSWORD:'synthetic',ADMIN_TOTP_SECRET:'A'.repeat(32),SIM_GATEWAY_URL:'https://sim.example.test/api.php',SIM_GATEWAY_KEY:'a'.repeat(64),DB:db};
@@ -111,6 +130,9 @@ test('SIM support sends the editable stored template and migrates legacy message
     const page=await worker.fetch(new Request(base+'/?page=support',{headers}),env);
     assert.equal(page.status,200);
     assert.equal(sql.prepare("SELECT value FROM sms_settings WHERE key='template:welcome'").get().value,'سلام');
+    assert.equal(sql.prepare("SELECT value FROM sms_settings WHERE key='template:activated'").get().value,PATTERN_DRAFTS.activated.text);
+    assert.equal(sql.prepare("SELECT value FROM sms_settings WHERE key='template:paid_renewal'").get().value,PATTERN_DRAFTS.paid_renewal.text);
+    assert.equal(sql.prepare("SELECT value FROM sms_settings WHERE key='sim_template_revision'").get().value,'v6');
     const form=new URLSearchParams({action:'support_send',support_kind:'ticket_received',mobile:'09123456789',ticket_id:'TK-123',username:'',sim_request_id:crypto.randomUUID(),confirm:'1'});
     const response=await worker.fetch(new Request(base+'/?page=support',{method:'POST',headers,body:form}),env);
     assert.equal(response.status,303);
@@ -119,5 +141,36 @@ test('SIM support sends the editable stored template and migrates legacy message
     assert.doesNotMatch(sent[0].message,/blluepanel\.ir/i);
     const row=sql.prepare('SELECT s.state,d.provider FROM sms_events s JOIN sms_event_debug d ON d.event_id=s.id').get();
     assert.deepEqual({...row},{state:'accepted',provider:'sim'});
+  }finally{globalThis.fetch=before;}
+});
+
+
+test('SMS.ir manual support sends the same polished template and interpolates its ticket ID',async()=>{
+  const sql=new DatabaseSync(':memory:');
+  sql.exec("CREATE TABLE sms_settings (key TEXT PRIMARY KEY,value TEXT); CREATE TABLE sms_events (id TEXT PRIMARY KEY,kind TEXT,state TEXT,created INTEGER); CREATE TABLE sms_event_debug (event_id TEXT PRIMARY KEY,provider TEXT,detail TEXT,receipt TEXT);");
+  const db={
+    prepare(q){const mk=(...a)=>({all:async()=>({results:sql.prepare(q).all(...a)}),first:async()=>sql.prepare(q).get(...a),run:async()=>({meta:sql.prepare(q).run(...a)})});return {...mk(),bind:mk};},
+    batch:async xs=>Promise.all(xs.map(x=>x.run()))
+  };
+  sql.prepare("INSERT INTO sms_settings VALUES ('provider','smsir')").run();
+  const env={ADMIN_PASSWORD:'synthetic',ADMIN_TOTP_SECRET:'A'.repeat(32),SMS_API_KEY:'synthetic',SMS_LINE_NUMBER:'5000',DB:db};
+  const exp=Date.now()+60000,sig=createHmac('sha256',env.ADMIN_PASSWORD+'|'+env.ADMIN_TOTP_SECRET).update('sms-admin:'+exp).digest('hex');
+  const base='https://example.test',headers={authorization:'Basic '+btoa('admin:'+env.ADMIN_PASSWORD),cookie:'__Host-sms2fa='+exp+'.'+sig,origin:base};
+  const before=globalThis.fetch,sent=[];
+  globalThis.fetch=async(url,opts)=>{
+    assert.equal(String(url),'https://api.sms.ir/v1/send/bulk');
+    const body=JSON.parse(opts.body);sent.push(body);
+    return Response.json({status:1,data:{messageIds:[123]}});
+  };
+  try{
+    const form=new URLSearchParams({action:'support_send',support_kind:'ticket_received',mobile:'09123456789',ticket_id:'TK-45678',sim_request_id:crypto.randomUUID(),confirm:'1'});
+    const response=await worker.fetch(new Request(base+'/?page=support',{method:'POST',headers,body:form}),env);
+    assert.equal(response.status,303);
+    assert.equal(sent.length,1);
+    assert.match(sent[0].messageText,/^🔵 بلو پنل \\| ثبت درخواست پشتیبانی/);
+    assert.match(sent[0].messageText,/TK-45678/);
+    assert.doesNotMatch(sent[0].messageText,/%ticket_id%/);
+    const row=sql.prepare('SELECT s.state,d.provider FROM sms_events s JOIN sms_event_debug d ON d.event_id=s.id').get();
+    assert.deepEqual({...row},{state:'accepted',provider:'smsir'});
   }finally{globalThis.fetch=before;}
 });
