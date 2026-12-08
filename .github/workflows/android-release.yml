@@ -102,7 +102,7 @@ jobs:
           SHA: ${{ steps.apk.outputs.sha256 }}
         run: |
           git config user.name 'github-actions[bot]'
-          git config user.email '41898282+users.noreply.github.com'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git fetch origin main
           git checkout -B main origin/main
           python - <<'PY'
@@ -113,5 +113,9 @@ jobs:
           pathlib.Path('android/release/manifest.json').write_text(json.dumps(data,ensure_ascii=False,indent=2)+'\n')
           PY
           git add android/release/manifest.json
-          git commit -m "Publish Android release manifest $VERSION" || exit 0
+          if git diff --cached --quiet; then
+            echo "Manifest already up to date."
+            exit 0
+          fi
+          git commit -m "Publish Android release manifest $VERSION"
           git push origin main
