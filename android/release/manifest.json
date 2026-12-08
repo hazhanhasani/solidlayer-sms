@@ -1,10 +1,10 @@
 {
   "product": "SolidLayer SMS Gateway Android",
-  "versionCode": 1000004,
-  "versionName": "1.0.4",
+  "versionCode": 1000005,
+  "versionName": "1.0.5",
   "minSupportedVersionCode": 1,
-  "apkUrl": "https://github.com/hazhanhasani/solidlayer-sms/releases/download/android-v1.0.4/SolidLayer-SMS-Gateway-v1.0.4.apk",
-  "sha256": "7b64915a694c34c44e354f2183b9b81be61af3921eeb7e175c4bcea467cfa628",
-  "releaseNotes": "به‌روزرسانی نسخه 1.0.4؛ بررسی SHA-256 و گواهی امضای ثابت.",
-  "updatedAt": "2026-12-08T06:22:18.542965+00:00"
+  "apkUrl": "https://github.com/hazhanhasani/solidlayer-sms/releases/download/android-v1.0.5/SolidLayer-SMS-Gateway-v1.0.5.apk",
+  "sha256": "16e5896c9e603d60b9154777ac7ffb6a4e59766ec519319f8ba66724798cc905",
+  "releaseNotes": "نسخه ۱.۰.۵: پایداری سرویس پس‌زمینه، راه‌اندازی خودکار پس از راه‌اندازی مجدد گوشی و به‌روزرسانی اپ، تشخیص وضعیت واقعی سرویس و تلاش مجدد برای اتصال. برای جلوگیری از محدودیت اندروید، مجوزهای لازم و تنظیمات باتری/اجرای خودکار سازنده گوشی باید فعال باشند.",
+  "updatedAt": "2026-12-08T06:32:55Z"
 }
