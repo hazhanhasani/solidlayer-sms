@@ -111,6 +111,8 @@ test('SIM support sends the editable stored template and migrates legacy message
     provider:'sim',
     'template:welcome':'سلام\nhttps://'+oldHost,
     'template:ticket_received':'بلو پنل\nدرخواست %ticket_id% ثبت شد.',
+    'template:activated':LEGACY_PATTERN_DRAFTS.activated.text,
+    'template:paid_renewal':LEGACY_TEMPLATE,
     'sim_template_enabled:ticket_received':'1'
   }))sql.prepare('INSERT INTO sms_settings VALUES (?,?)').run(k,v);
   const env={ADMIN_PASSWORD:'synthetic',ADMIN_TOTP_SECRET:'A'.repeat(32),SIM_GATEWAY_URL:'https://sim.example.test/api.php',SIM_GATEWAY_KEY:'a'.repeat(64),DB:db};
@@ -128,6 +130,9 @@ test('SIM support sends the editable stored template and migrates legacy message
     const page=await worker.fetch(new Request(base+'/?page=support',{headers}),env);
     assert.equal(page.status,200);
     assert.equal(sql.prepare("SELECT value FROM sms_settings WHERE key='template:welcome'").get().value,'سلام');
+    assert.equal(sql.prepare("SELECT value FROM sms_settings WHERE key='template:activated'").get().value,PATTERN_DRAFTS.activated.text);
+    assert.equal(sql.prepare("SELECT value FROM sms_settings WHERE key='template:paid_renewal'").get().value,PATTERN_DRAFTS.paid_renewal.text);
+    assert.equal(sql.prepare("SELECT value FROM sms_settings WHERE key='sim_template_revision'").get().value,'v6');
     const form=new URLSearchParams({action:'support_send',support_kind:'ticket_received',mobile:'09123456789',ticket_id:'TK-123',username:'',sim_request_id:crypto.randomUUID(),confirm:'1'});
     const response=await worker.fetch(new Request(base+'/?page=support',{method:'POST',headers,body:form}),env);
     assert.equal(response.status,303);
