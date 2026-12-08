@@ -101,17 +101,17 @@ jobs:
           APK_NAME: ${{ steps.apk.outputs.name }}
           SHA: ${{ steps.apk.outputs.sha256 }}
         run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+users.noreply.github.com'
+          git fetch origin main
+          git checkout -B main origin/main
           python - <<'PY'
           import json, os, pathlib, datetime
           tag=os.environ['TAG']; version=os.environ['VERSION']; code=int(os.environ['CODE'])
           name=os.environ['APK_NAME']; sha=os.environ['SHA']
           data={'product':'SolidLayer SMS Gateway Android','versionCode':code,'versionName':version,'minSupportedVersionCode':1,'apkUrl':f"https://github.com/hazhanhasani/solidlayer-sms/releases/download/{tag}/{name}",'sha256':sha,'releaseNotes':f'به‌روزرسانی نسخه {version}؛ بررسی SHA-256 و گواهی امضای ثابت.','updatedAt':datetime.datetime.now(datetime.timezone.utc).isoformat()}
-          pathlib.Path('android/release/manifest.json').write_text(json.dumps(data,ensure_ascii=False,indent=2)+'\n')
+          pathlib.Path('android/release/manifest.json').write_text(json.dumps(data,ensure_ascii=False,indent=2)+'\\n')
           PY
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git fetch origin main
-          git checkout -B main origin/main
           git add android/release/manifest.json
           git commit -m "Publish Android release manifest $VERSION" || exit 0
           git push origin main
