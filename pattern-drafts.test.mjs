@@ -77,6 +77,20 @@ test('SIM subscription and support templates are independent from Faraz pattern 
   assert.throws(()=>validateSimTemplate('paid_renewal','لینک پرداخت'),/دقیقاً یک/);
 });
 
+test('all default subscription templates render with real values and trimmed volume decimals',async()=>{
+  const db={prepare(){return {bind(){return {first:async()=>null};}};}};
+  const env={DB:db};
+  const sample={username:'sample-user',subscription_name:'اشتراک آزمایشی',limit_usage:10*1073741824,total_usage:9*1073741824,limit_expire:Math.floor((Date.now()+3*86400000)/1000),activated:true,enabled:true};
+  const rendered={};
+  for(const key of SIM_TEMPLATE_KEYS){
+    rendered[key]=await renderSubscriptionTemplate(env,key,sample,{ticket_id:'TK-12345'});
+    assert.match(rendered[key],/^🔵 بلو پنل \| /);
+    assert.doesNotMatch(rendered[key],/%[a-zA-Z_][a-zA-Z0-9_]*%/);
+    assert.ok([...rendered[key]].length<=500);
+  }
+  assert.match(rendered.low,/حجم باقی‌مانده: 1 گیگابایت/);
+  assert.match(rendered.ticket_received,/TK-12345/);
+});
 
 test('SIM support sends the editable stored template and migrates legacy message footers',async()=>{
   const sql=new DatabaseSync(':memory:');
