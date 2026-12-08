@@ -1,6 +1,9 @@
-export const DRAFT_REVISION = 'v6';
+export const DRAFT_REVISION = 'v7';
 export const FARAZ_WEBSITE = 'https://shop.bluepanel.sbs';
 export const SMS_FOOTER = new URL(FARAZ_WEBSITE).hostname;
+
+// Exact v8 default used in production; migrate it without touching user-customized copy.
+export const LEGACY_PAID_RENEWAL_TEMPLATE = '🔵 بلو پنل | لینک پرداخت تمدید\\n📦 طرح: نامحدود\\n⏳ مدت: ۳۰ روز\\n💳 مبلغ: ۲۰۰٬۰۰۰ تومان\\nبرای تمدید امن اشتراک، از لینک اختصاصی زیر استفاده کنید:\\n%link%\\n⚠️ این لینک مختص شماست؛ آن را در اختیار دیگران قرار ندهید.';
 
 // Previous approved-copy candidates are retained for matching and safe migration.
 // They are not used as the new default message text.
@@ -39,7 +42,7 @@ export const PATTERN_DRAFTS = Object.freeze({
   ticket_resolved: draft('رسیدگی به درخواست', 'درخواست پشتیبانی شما بررسی شد.\n🎫 کد پیگیری: %ticket_id%\n🟢 وضعیت: رسیدگی تکمیل شد\nدر صورت تداوم مشکل، درخواست جدید ثبت کنید.'),
   maintenance: draft('اطلاعیه اختلال سرویس', 'برای اشتراک شما اختلال فنی گزارش شده است.\n👤 نام کاربری: %username%\n🛠 وضعیت: در حال بررسی\nپس از رفع مشکل اطلاع‌رسانی می‌شود.'),
   restored: draft('رفع اختلال سرویس', 'اختلال گزارش‌شده برای اشتراک شما برطرف شد.\n👤 نام کاربری: %username%\n🟢 وضعیت: پایدار\nاز شکیبایی شما سپاسگزاریم.'),
-  paid_renewal: draft('لینک پرداخت تمدید', '📦 طرح: نامحدود\n⏳ مدت: ۳۰ روز\n💳 مبلغ: ۲۰۰٬۰۰۰ تومان\nبرای تمدید امن اشتراک، از لینک اختصاصی زیر استفاده کنید:\n%link%\n⚠️ این لینک مختص شماست؛ آن را در اختیار دیگران قرار ندهید.')
+  paid_renewal: draft('لینک پرداخت تمدید', '📦 طرح: نامحدود\n⏳ مدت: ۳۰ روز\n💳 مبلغ: ۳۵۰٬۰۰۰ تومان\nبرای تمدید امن اشتراک، از لینک اختصاصی زیر استفاده کنید:\n%link%\n⚠️ این لینک مختص شماست؛ آن را در اختیار دیگران قرار ندهید.')
 });
 
 export const MANUAL_SUPPORT_KEYS = Object.freeze(['ticket_received', 'ticket_resolved', 'maintenance', 'restored', 'ticket_followup']);
