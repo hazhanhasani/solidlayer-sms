@@ -165,7 +165,7 @@ if(p.status!=="active")return null;
 const t=normalizedFa(p.text),vars=patternNames(p);
 if(!/bluevpn|بلو\s*پنل/i.test(t)||!/اشتراک|سرویس|کاربر/.test(t)||!vars.includes("username")||vars.some(v=>!["username","service","remaining_volume","expire_date","days_left"].includes(v)))return null;
 if(/رمز|کد تایید|کد تأیید|پرداخت|کیف پول|تیکت|پشتیبانی شماره|اختلال|تعمیرات|تخفیف|خرید کنید/.test(t))return null;
-const exact=Object.entries(messageDrafts).concat(Object.entries(legacyMessageDrafts)).find(([k,d])=>Object.hasOwn(templates,k)&&normalizedFa(d.text)===t);if(exact)return exact[0];
+const exact=Object.entries(messageDrafts).concat(Object.entries(LEGACY_PATTERN_DRAFTS),Object.entries(legacyMessageDrafts)).find(([k,d])=>Object.hasOwn(templates,k)&&normalizedFa(d.text)===t);if(exact)return exact[0];
 if(/غیر\s*فعال\s*(شد|گردید|شده)/.test(t))return "disabled";
 if(/تمدید\s*(شد|گردید|شده|یافت)/.test(t))return "renewed";
 if(vars.includes("days_left")&&/اعتبار|انقضا|منقضی/.test(t)&&/مانده|باقی|نزدیک/.test(t))return "expiry_warning";
@@ -204,7 +204,7 @@ async function refreshDrafts(e){
 const {patterns:all,incomplete,pagesScanned,totalPages,duplicatePage}=await rawPatterns(e),active=all.filter(p=>p.status==="active");
 await put(e,"faraz_patterns",JSON.stringify(active));
 const matches={};for(const [k,d] of Object.entries(messageDrafts)){const p=all.find(p=>normalizedFa(p.text)===normalizedFa(d.text)&&p.status==="active")||all.find(p=>normalizedFa(p.text)===normalizedFa(d.text));if(p)matches[k]={code:p.code,status:p.status};}await put(e,supportStatusKey,JSON.stringify(matches));
-const auto={},ambiguities=[];for(const k of Object.keys(templates)){const candidates=active.filter(p=>classifyPattern(p)===k);const exact=matches[k]?.status==="active"?candidates.find(p=>p.code===matches[k].code):null;const old=await get(e,"pattern_auto:"+k),keep=candidates.find(p=>p.code===old);const selected=keep||exact||(candidates.length===1?candidates[0]:null);auto[k]=selected?.code||"";if(candidates.length>1&&!selected)ambiguities.push(labels[k]||k);}
+const auto={},ambiguities=[];for(const k of Object.keys(templates)){const candidates=active.filter(p=>classifyPattern(p)===k);const exact=matches[k]?.status==="active"?candidates.find(p=>p.code===matches[k].code):null;const old=await get(e,"pattern_auto:"+k),keep=candidates.find(p=>p.code===old);const selected=exact||keep||(candidates.length===1?candidates[0]:null);auto[k]=selected?.code||"";if(candidates.length>1&&!selected)ambiguities.push(labels[k]||k);}
 await e.DB.batch(Object.entries(auto).map(([k,v])=>e.DB.prepare("INSERT INTO sms_settings VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind("pattern_auto:"+k,v)));
 await put(e,"pattern_auto_report",JSON.stringify({active:active.length,pending:all.filter(p=>p.status==="pending").length,rejected:all.filter(p=>p.status==="rejected").length,matched:Object.values(auto).filter(Boolean).length,ambiguities,incomplete,pagesScanned,totalPages,duplicatePage}));await put(e,"pattern_refresh_at",new Date().toISOString());await put(e,"pattern_refresh_error","");return matches;
 }
@@ -269,17 +269,53 @@ const matched=await report(existing);
 if(matched!==sorted.length){if(problem&&mode==="single"&&!/bulk-upsert/.test(problem))throw Error("ثبت تکی مخاطبان: "+problem+"؛ پیشرفت "+matched+" / "+sorted.length);await put(e,"phonebook_progress","در حال ثبت تدریجی مخاطبان");await put(e,"phonebook_error","");return;}
 await put(e,"phonebook_progress","ثبت مخاطبان تأیید شد");await put(e,"phonebook_last_sync",new Date().toISOString());await put(e,"phonebook_hash",hash);await put(e,"phonebook_error","");}
 
-async function manualSupportSend(e,f){const k=String(f.get("support_kind")||"");if(!MANUAL_SUPPORT_KEYS.includes(k))throw Error("نوع پیام پشتیبانی نامعتبر");if(f.get("confirm")!=="1")throw Error("تأیید صحت رویداد و ارسال لازم است");const mobile=phone(f.get("mobile"));if(!mobile)throw Error("Invalid mobile");if((await get(e,"provider"))==="sim"){
-  if(!simReady(e))throw new ConfigError("درگاه سیم‌کارت تنظیم نشده است");
-  const health=await simHealth(e);if(!health.enabled||health.online_devices<1)throw new ConfigError("اتصال Worker یا گوشی درگاه سیم‌کارت تأیید نشده است.");
-  const token=String(f.get("sim_request_id")||"");if(!/^[a-f0-9-]{36}$/.test(token))throw new ConfigError("فرم منقضی است؛ صفحه را تازه کنید");
-  const msg=await renderSimTemplate(e,k,{username:String(f.get("username")||"")},{ticket_id:String(f.get("ticket_id")||"")});
-  const key="manual:sim:"+token,receipt=await simId(key),now=Date.now();
-  const inserted=await e.DB.prepare("INSERT OR IGNORE INTO sms_events VALUES (?,?,?,?)").bind(key,k,"sending",now).run();if(!inserted.meta.changes)return "درخواست تکراری؛ پیام دیگری ثبت نشد.";
-  let state="accepted",detail="در صف درگاه سیم‌کارت؛ تحویل تأیید نشده";
-  try{await simSend(e,receipt,mobile,msg);}catch(err){state="uncertain";detail=String(err.message).slice(0,200);}
-  await e.DB.batch([e.DB.prepare("UPDATE sms_events SET state=? WHERE id=?").bind(state,key),e.DB.prepare("INSERT OR REPLACE INTO sms_event_debug(event_id,provider,detail,receipt) VALUES (?,?,?,?)").bind(key,"sim",detail,receipt)]);return detail;
-}const line=await get(e,"faraz_line");if(!line)throw Error("خط اشتراکی انتخاب نشده");const d=messageDrafts[k],{patterns:all}=await rawPatterns(e),p=all.find(p=>p.status==="active"&&p.code&&normalizeText(p.text)===normalizeText(legacyMessageDrafts[k].text))||all.find(p=>p.status==="active"&&p.code&&normalizeText(p.text)===normalizeText(d.text));if(!p)throw Error("پترن پشتیبانی هنوز تأیید نشده است");const attributes={};for(const v of draftVars(d.text)){const x=String(f.get(v)||"").trim();if(!/^[a-zA-Z0-9_-]{1,40}$/.test(x))throw Error("شناسه درخواست یا نام کاربری معتبر وارد کنید");attributes[v]=x;}const key="manual:"+crypto.randomUUID(),now=Date.now();await e.DB.prepare("INSERT INTO sms_events VALUES (?,?,?,?)").bind(key,k,"sending",now).run();let state="accepted",detail="درخواست توسط سامانه پذیرفته شد؛ تحویل تأیید نشده",receipt="";try{const result=await faraz(e,"/ws/v1/sms/pattern",{code:p.code,attributes,recipient:mobile,line_number:line,number_format:"english"});receipt=receiptId(result);}catch(err){state="uncertain";detail=String(err.message).slice(0,240);}await e.DB.batch([e.DB.prepare("UPDATE sms_events SET state=? WHERE id=?").bind(state,key),e.DB.prepare("INSERT OR REPLACE INTO sms_event_debug(event_id,provider,detail,receipt) VALUES (?,?,?,?)").bind(key,"faraz",detail,receipt)]);if(state!=="accepted")throw Error(detail);return "پیام پشتیبانی توسط فراز پذیرفته شد؛ تحویل هنوز تأیید نشده";}
+async function manualSupportSend(e,f){
+ const k=String(f.get("support_kind")||"");
+ if(!MANUAL_SUPPORT_KEYS.includes(k))throw Error("نوع پیام پشتیبانی نامعتبر");
+ if(f.get("confirm")!=="1")throw Error("تأیید صحت رویداد و ارسال لازم است");
+ const mobile=phone(f.get("mobile"));
+ if(!mobile)throw Error("Invalid mobile");
+ const provider=await get(e,"provider")||"sim";
+ if(provider==="sim"||provider==="smsir"){
+  const useSim=provider==="sim";
+  if(useSim&&!simReady(e))throw new ConfigError("درگاه سیم‌کارت تنظیم نشده است");
+  if(!useSim&&(!e.SMS_API_KEY||!e.SMS_LINE_NUMBER))throw new ConfigError("Missing SMS configuration");
+  if(useSim){const health=await simHealth(e);if(!health.enabled||health.online_devices<1)throw new ConfigError("اتصال Worker یا گوشی درگاه سیم‌کارت تأیید نشده است.");}
+  const token=String(f.get("sim_request_id")||"");
+  if(!/^[a-f0-9-]{36}$/i.test(token))throw new ConfigError("فرم منقضی است؛ صفحه را تازه کنید");
+  const msg=await renderSubscriptionTemplate(e,k,{username:String(f.get("username")||"")},{ticket_id:String(f.get("ticket_id")||"")},useSim);
+  const key="manual:"+provider+":"+token,receipt=useSim?await simId(key):"",now=Date.now();
+  const inserted=await e.DB.prepare("INSERT OR IGNORE INTO sms_events VALUES (?,?,?,?)").bind(key,k,"sending",now).run();
+  if(!inserted.meta.changes)return "درخواست تکراری؛ پیام دیگری ثبت نشد.";
+  let state="accepted",detail=useSim?"در صف درگاه سیم‌کارت؛ تحویل تأیید نشده":"درخواست SMS.ir پذیرفته شد؛ تحویل تأیید نشده";
+  try{if(useSim)await simSend(e,receipt,mobile,msg);else await send(e,mobile,msg);}
+  catch(err){state="uncertain";detail=String(err.message).slice(0,200);}
+  await e.DB.batch([
+   e.DB.prepare("UPDATE sms_events SET state=? WHERE id=?").bind(state,key),
+   e.DB.prepare("INSERT OR REPLACE INTO sms_event_debug(event_id,provider,detail,receipt) VALUES (?,?,?,?)").bind(key,provider,detail,receipt)
+  ]);
+  return detail;
+ }
+ const line=await get(e,"faraz_line");if(!line)throw Error("خط اشتراکی انتخاب نشده");
+ const d=messageDrafts[k],{patterns:all}=await rawPatterns(e);
+ const legacyText=legacyMessageDrafts[k]?.text;
+ const p=all.find(p=>p.status==="active"&&p.code&&legacyText&&normalizeText(p.text)===normalizeText(legacyText))||
+   all.find(p=>p.status==="active"&&p.code&&normalizeText(p.text)===normalizeText(d.text));
+ if(!p)throw Error("پترن پشتیبانی هنوز تأیید نشده است");
+ const attributes={};
+ for(const v of draftVars(d.text)){const x=String(f.get(v)||"").trim();if(!/^[a-zA-Z0-9_-]{1,40}$/.test(x))throw Error("شناسه درخواست یا نام کاربری معتبر وارد کنید");attributes[v]=x;}
+ const key="manual:"+crypto.randomUUID(),now=Date.now();
+ await e.DB.prepare("INSERT INTO sms_events VALUES (?,?,?,?)").bind(key,k,"sending",now).run();
+ let state="accepted",detail="درخواست توسط سامانه پذیرفته شد؛ تحویل تأیید نشده",receipt="";
+ try{const result=await faraz(e,"/ws/v1/sms/pattern",{code:p.code,attributes,recipient:mobile,line_number:line,number_format:"english"});receipt=receiptId(result);}
+ catch(err){state="uncertain";detail=String(err.message).slice(0,240);}
+ await e.DB.batch([
+  e.DB.prepare("UPDATE sms_events SET state=? WHERE id=?").bind(state,key),
+  e.DB.prepare("INSERT OR REPLACE INTO sms_event_debug(event_id,provider,detail,receipt) VALUES (?,?,?,?)").bind(key,"faraz",detail,receipt)
+ ]);
+ if(state!=="accepted")throw Error(detail);
+ return "پیام پشتیبانی توسط فراز پذیرفته شد؛ تحویل هنوز تأیید نشده";
+}
 
 
 const gb=1073741824;
@@ -422,7 +458,7 @@ const events=[];
 if(!a&&!initial)events.push("welcome");
 if(a){if(!a.activated&&s.activated)events.push("activated");if(!a.expired&&s.expired)events.push("expired");if(!a.limited&&s.limited)events.push("limited");if(!low(a)&&low(s))events.push("low");if(a.enabled&&!s.enabled)events.push("disabled");if(s.limit>a.limit||Number(s.expiry)>Number(a.expiry))events.push("renewed");}
 const ms=expiryMs(u);if(warnDays>0&&a&&s.activated&&s.enabled&&!s.expired&&ms&&ms>now&&ms-now<=warnDays*86400000&&Number.isFinite(previousSync)&&ms-previousSync>warnDays*86400000)events.push("expiry_warning");
-for(const kind of events){detected++;const key=id+":"+kind+":"+(kind==="welcome"?"once":kind==="expiry_warning"?String(ms):JSON.stringify(s));const mobile=phone(u.phone);let state=!enabled?"skipped_disabled":!ready?"skipped_config":!mobile?"skipped_invalid_phone":"sending";const ins=await e.DB.prepare("INSERT OR IGNORE INTO sms_events VALUES (?,?,?,?)").bind(key,kind,state,now).run();if(!ins.meta.changes)continue;let detail=states[state]||state;let receipt="";if(state==="sending"&&provider==="sim"){await queueRetry(e,key,kind,u,0,"در صف ارسال کنترل‌شده سیم‌کارت");state="retry_pending";detail="در صف ارسال کنترل‌شده سیم‌کارت";}else if(state==="sending"){try{let result;if(provider==="faraz")result=await patternSend(e,mobile,kind,u);else result=await send(e,mobile,(await get(e,"template:"+kind))||templates[kind]);state="accepted";detail="درخواست توسط سامانه پذیرفته شد؛ تحویل تأیید نشده";if(typeof result==="number"||typeof result==="string"&&/^[a-zA-Z0-9_-]{1,100}$/.test(result))receipt=String(result);}catch(err){state=err instanceof ConfigError?"skipped_config":"uncertain";if(provider==="faraz"&&err.definiteReject&&err.httpStatus===429&&retryStillValid({mobile,kind},c,c,warnDays,warnPct)){await queueRetry(e,key,kind,u);state="retry_pending";}detail=String(err.message).slice(0,240);await put(e,"last_error",kind+" / "+detail);}}await e.DB.batch([e.DB.prepare("UPDATE sms_events SET state=? WHERE id=?").bind(state,key),e.DB.prepare("INSERT OR REPLACE INTO sms_event_debug(event_id,provider,detail,receipt) VALUES (?,?,?,?)").bind(key,provider,detail,receipt)]);}
+for(const kind of events){detected++;const key=id+":"+kind+":"+(kind==="welcome"?"once":kind==="expiry_warning"?String(ms):JSON.stringify(s));const mobile=phone(u.phone);let state=!enabled?"skipped_disabled":!ready?"skipped_config":!mobile?"skipped_invalid_phone":"sending";const ins=await e.DB.prepare("INSERT OR IGNORE INTO sms_events VALUES (?,?,?,?)").bind(key,kind,state,now).run();if(!ins.meta.changes)continue;let detail=states[state]||state;let receipt="";if(state==="sending"&&provider==="sim"){await queueRetry(e,key,kind,u,0,"در صف ارسال کنترل‌شده سیم‌کارت");state="retry_pending";detail="در صف ارسال کنترل‌شده سیم‌کارت";}else if(state==="sending"){try{let result;if(provider==="faraz")result=await patternSend(e,mobile,kind,u);else result=await send(e,mobile,await renderSubscriptionTemplate(e,kind,u));state="accepted";detail="درخواست توسط سامانه پذیرفته شد؛ تحویل تأیید نشده";if(typeof result==="number"||typeof result==="string"&&/^[a-zA-Z0-9_-]{1,100}$/.test(result))receipt=String(result);}catch(err){state=err instanceof ConfigError?"skipped_config":"uncertain";if(provider==="faraz"&&err.definiteReject&&err.httpStatus===429&&retryStillValid({mobile,kind},c,c,warnDays,warnPct)){await queueRetry(e,key,kind,u);state="retry_pending";}detail=String(err.message).slice(0,240);await put(e,"last_error",kind+" / "+detail);}}await e.DB.batch([e.DB.prepare("UPDATE sms_events SET state=? WHERE id=?").bind(state,key),e.DB.prepare("INSERT OR REPLACE INTO sms_event_debug(event_id,provider,detail,receipt) VALUES (?,?,?,?)").bind(key,provider,detail,receipt)]);}
 if(old!==JSON.stringify(s))updates.push(e.DB.prepare("INSERT INTO sms_users VALUES (?,?) ON CONFLICT(id) DO UPDATE SET snapshot=excluded.snapshot").bind(id,JSON.stringify(s)));
 }
 if(updates.length)await e.DB.batch(updates);if(customerUpdates.length)await e.DB.batch(customerUpdates);
