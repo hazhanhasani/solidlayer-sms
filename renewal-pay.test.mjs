@@ -131,7 +131,7 @@ test('SMS.ir paid renewal renders the shared payment template and validates it b
  assert.equal(s.payments.length,1);
  assert.equal(s.smsIr.length,1);
  assert.match(s.smsIr[0].message,/^🔵 بلو پنل \\| لینک پرداخت تمدید/);
- assert.match(s.smsIr[0].message,/https:\\/\\/cubevps\\.ir\\/smspay\\/pay\\.php\\?authority=/);
+ assert.ok(s.smsIr[0].message.includes('https://cubevps.ir/smspay/pay.php?authority='));
  const invalid=fixture();
  const result=await invalid.runSms(invalid.form(),'متن بدون متغیر لینک');
  assert.match(result,/قالب لینک پرداخت معتبر نیست/);
