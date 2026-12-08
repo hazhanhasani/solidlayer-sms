@@ -2,11 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHmac} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
-import worker, {renderSubscriptionTemplate} from './worker.js';
-import {DRAFT_REVISION,PATTERN_DRAFTS,LEGACY_PATTERN_DRAFTS,patternSubmission,SIM_SUBSCRIPTION_KEYS,SIM_SUPPORT_KEYS,SIM_TEMPLATE_KEYS,validateSimTemplate} from './pattern-drafts.mjs';
+import worker, {renderSubscriptionTemplate,processQueuedSimTests,startAutomaticRenewal} from './worker.js';
+import {DRAFT_REVISION,PATTERN_DRAFTS,LEGACY_PATTERN_DRAFTS,LEGACY_PAID_RENEWAL_TEMPLATE,patternSubmission,SIM_SUBSCRIPTION_KEYS,SIM_SUPPORT_KEYS,SIM_TEMPLATE_KEYS,validateSimTemplate} from './pattern-drafts.mjs';
 import {activeRenewalPattern,TEMPLATE,REVIEW_TEMPLATE,LEGACY_TEMPLATE} from './renewal-pay.mjs';
 
-test('all 14 drafts use the polished Blue Panel hierarchy and preserve legacy matching',()=>{
+test('all 14 drafts use the polished Blue Panel hierarchy and the 350k renewal price',()=>{
+  assert.equal(DRAFT_REVISION,'v7');
+  assert.match(PATTERN_DRAFTS.paid_renewal.text,/۳۵۰٬۰۰۰ تومان/);
   const keys=Object.keys(PATTERN_DRAFTS);
   assert.equal(keys.length,14);
   assert.equal(Object.keys(LEGACY_PATTERN_DRAFTS).length,14);
@@ -23,7 +25,7 @@ test('all 14 drafts use the polished Blue Panel hierarchy and preserve legacy ma
   assert.throws(()=>patternSubmission('__proto__'));
   const current={status:'active',code:'new',text:REVIEW_TEMPLATE},legacy={status:'active',code:'old',text:LEGACY_TEMPLATE};
   assert.equal(activeRenewalPattern([legacy,current]).code,'new');
-  assert.equal(activeRenewalPattern([legacy]).code,'old');
+  assert.equal(activeRenewalPattern([legacy]),null);
   assert.equal(activeRenewalPattern([{...current,status:'rejected'}]),null);
   assert.equal(activeRenewalPattern([current]).code,'new');
   assert.equal(activeRenewalPattern([{...current,text:current.text+'\nhttps://old.example.ir'}]).code,'new');
@@ -112,7 +114,7 @@ test('SIM support sends the editable stored template and migrates legacy message
     'template:welcome':'سلام\nhttps://'+oldHost,
     'template:ticket_received':'بلو پنل\nدرخواست %ticket_id% ثبت شد.',
     'template:activated':LEGACY_PATTERN_DRAFTS.activated.text.replace(/\n/g,'\r\n'),
-    'template:paid_renewal':LEGACY_TEMPLATE.replace(/\n/g,'\r\n'),
+    'template:paid_renewal':LEGACY_PAID_RENEWAL_TEMPLATE.replace(/\n/g,'\r\n'),
     'sim_template_enabled:ticket_received':'1'
   }))sql.prepare('INSERT INTO sms_settings VALUES (?,?)').run(k,v);
   const env={ADMIN_PASSWORD:'synthetic',ADMIN_TOTP_SECRET:'A'.repeat(32),SIM_GATEWAY_URL:'https://sim.example.test/api.php',SIM_GATEWAY_KEY:'a'.repeat(64),DB:db};
@@ -132,7 +134,7 @@ test('SIM support sends the editable stored template and migrates legacy message
     assert.equal(sql.prepare("SELECT value FROM sms_settings WHERE key='template:welcome'").get().value,'سلام');
     assert.equal(sql.prepare("SELECT value FROM sms_settings WHERE key='template:activated'").get().value,PATTERN_DRAFTS.activated.text);
     assert.equal(sql.prepare("SELECT value FROM sms_settings WHERE key='template:paid_renewal'").get().value,PATTERN_DRAFTS.paid_renewal.text);
-    assert.equal(sql.prepare("SELECT value FROM sms_settings WHERE key='sim_template_revision'").get().value,'v8');
+    assert.equal(sql.prepare("SELECT value FROM sms_settings WHERE key='sim_template_revision'").get().value,'v9');
     const form=new URLSearchParams({action:'support_send',support_kind:'ticket_received',mobile:'09123456789',ticket_id:'TK-123',username:'',sim_request_id:crypto.randomUUID(),confirm:'1'});
     const response=await worker.fetch(new Request(base+'/?page=support',{method:'POST',headers,body:form}),env);
     assert.equal(response.status,303);
