@@ -3,7 +3,7 @@ export const FARAZ_WEBSITE = 'https://shop.bluepanel.sbs';
 export const SMS_FOOTER = new URL(FARAZ_WEBSITE).hostname;
 
 // Exact v8 default used in production; migrate it without touching user-customized copy.
-export const LEGACY_PAID_RENEWAL_TEMPLATE = '🔵 بلو پنل | لینک پرداخت تمدید\\n📦 طرح: نامحدود\\n⏳ مدت: ۳۰ روز\\n💳 مبلغ: ۲۰۰٬۰۰۰ تومان\\nبرای تمدید امن اشتراک، از لینک اختصاصی زیر استفاده کنید:\\n%link%\\n⚠️ این لینک مختص شماست؛ آن را در اختیار دیگران قرار ندهید.';
+export const LEGACY_PAID_RENEWAL_TEMPLATE = '🔵 بلو پنل | لینک پرداخت تمدید\n📦 طرح: نامحدود\n⏳ مدت: ۳۰ روز\n💳 مبلغ: ۲۰۰٬۰۰۰ تومان\nبرای تمدید امن اشتراک، از لینک اختصاصی زیر استفاده کنید:\n%link%\n⚠️ این لینک مختص شماست؛ آن را در اختیار دیگران قرار ندهید.';
 
 // Previous approved-copy candidates are retained for matching and safe migration.
 // They are not used as the new default message text.
