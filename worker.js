@@ -82,6 +82,25 @@ async function trackedSimTest(e,f){
   await e.DB.batch([e.DB.prepare("UPDATE sms_events SET state=? WHERE id=?").bind(state,key),e.DB.prepare("INSERT OR REPLACE INTO sms_event_debug(event_id,provider,detail,receipt) VALUES (?,?,?,?)").bind(key,"sim",detail,receipt)]);
   return detail;
 }
+export async function processQueuedSimTests(e,now=Date.now()){
+ await e.DB.prepare("CREATE TABLE IF NOT EXISTS sms_test_jobs(id TEXT PRIMARY KEY,mobile TEXT NOT NULL,message TEXT NOT NULL,state TEXT NOT NULL,detail TEXT NOT NULL DEFAULT '',created INTEGER NOT NULL,updated INTEGER NOT NULL)").run();
+ await e.DB.prepare("UPDATE sms_test_jobs SET state='uncertain',updated=?,detail='worker interrupted; automatic retry blocked' WHERE state='sending' AND updated<?").bind(now,now-240000).run();
+ if((await get(e,"provider")||"sim")!=="sim"||!simReady(e))return;
+ const row=await e.DB.prepare("SELECT id,mobile,message FROM sms_test_jobs WHERE state='pending' ORDER BY created,id LIMIT 1").first();
+ if(!row)return;
+ const claim=await e.DB.prepare("UPDATE sms_test_jobs SET state='sending',updated=? WHERE id=? AND state='pending'").bind(now,row.id).run();
+ if(!claim.meta.changes)return;
+ try{
+  if(!/^[a-f0-9]{64}$/.test(String(row.id))||!/^09\d{9}$/.test(String(row.mobile))||typeof row.message!=="string"||!row.message.trim()||[...row.message].length>500)throw Error("invalid test job");
+  const health=await simHealth(e);
+  if(!health.enabled||health.online_devices<1)throw Error("SIM gateway offline");
+  await simSend(e,row.id,row.mobile,row.message,{test:true});
+  await e.DB.prepare("UPDATE sms_test_jobs SET state='accepted',updated=?,detail='queued by SIM gateway; delivery not yet confirmed' WHERE id=? AND state='sending'").bind(now,row.id).run();
+ }catch(err){
+  const state=err.definiteReject?"failed":"uncertain";
+  await e.DB.prepare("UPDATE sms_test_jobs SET state=?,updated=?,detail=? WHERE id=? AND state='sending'").bind(state,now,String(err.message||err).slice(0,200),row.id).run();
+ }
+}
 async function refreshSimDelivery(e){
   if(!simReady(e))return;
   const rows=(await e.DB.prepare("SELECT d.event_id,d.receipt FROM sms_event_debug d JOIN sms_events s ON s.id=d.event_id LEFT JOIN sms_delivery x ON x.event_id=d.event_id WHERE d.provider='sim' AND d.receipt<>'' AND s.state IN ('accepted','uncertain') AND s.created>? AND (x.checked IS NULL OR x.checked<?) AND COALESCE(x.status,'') NOT IN ('delivered','delivery-failure','send-failure','blacklist') ORDER BY COALESCE(x.checked,0) LIMIT 5").bind(Date.now()-30*86400000,Date.now()-60000).all()).results;
