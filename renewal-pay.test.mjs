@@ -2,7 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import worker from './worker.js';
-import { activeRenewalPattern, renewalPatternDraft, startRenewal, renewalCallback, renewalHistory, reconcileRenewals, TEMPLATE, QUOTA, PRICE, renderRenewalSmsTemplate, validateRenewalSmsTemplate } from './renewal-pay.mjs';
+import { activeRenewalPattern, expiredRenewalRequest, renewalPatternDraft, startRenewal, renewalCallback, renewalHistory, reconcileRenewals, TEMPLATE, QUOTA, PRICE, renderRenewalSmsTemplate, validateRenewalSmsTemplate } from './renewal-pay.mjs';
 import { revision } from './customer-admin.mjs';
 
 const start = 1734000000000, sec = start / 1000, auth = 'f'.repeat(50), mobile = '09120000000';
@@ -38,6 +38,18 @@ function fixture({patterns=[good], charge=PRICE, sandbox=false, linkOrigin='http
   const cb=(query='authority='+auth,now=start+60000)=>renewalCallback({db,api,cube,request:new Request('https://shop.bluepanel.sbs/cubepay/renewal?'+query),now});
   return {run,runSim,runSms,cb,form,puts,payments,sms,simSms,smsIr,db,cube,api,current:()=>sub,history:()=>renewalHistory(db,'58')};
 }
+test('automatic expiry renewal request is limited to eligible one-month unlimited subscriptions',()=>{
+  const sub={id:58,username:'alpha',phone:mobile,limit_expire:sec+86400,limit_usage:QUOTA,total_usage:47};
+  const f=expiredRenewalRequest(sub);
+  assert.ok(f);
+  assert.equal(f.get('id'),'58');
+  assert.equal(f.get('username'),'alpha');
+  assert.equal(f.get('revision'),revision(sub));
+  assert.equal(f.get('confirm_send'),'1');
+  assert.match(f.get('request_id'),/^[0-9a-f-]{36}$/);
+  assert.equal(expiredRenewalRequest({...sub,limit_usage:20*1073741824}),null);
+  assert.equal(expiredRenewalRequest({...sub,limit_expire:0}),null);
+});
 test('checks exactly one active approved link template before billing',async()=>{
   for(const p of [[],[{...good,status:'pending'}],[good,{...good,code:'other'}],[{...good,text:TEMPLATE.replace('%link%','%code%')}]]) {
     const s=fixture({patterns:p});assert.match(await s.run(s.form()),/پترن/);assert.equal(s.payments.length,0);
@@ -49,7 +61,7 @@ test('paid callback extends exactly 30 days once, keeps quota and consumption, a
   await Promise.all([s.run(f),s.run(f),s.run(s.form())]);
   assert.equal(s.payments.length,1);assert.equal(s.sms.length,1);
   const [[,p]]=s.payments;
-  assert.equal(p.amount,2000000);assert.equal(p.ttl_minutes,30);
+  assert.equal(p.amount,3500000);assert.equal(p.ttl_minutes,30);
   assert.equal(p.callback_url,'https://shop.bluepanel.sbs/cubepay/renewal');
   assert.equal(s.sms[0].attributes.link,'https://cubevps.ir/smspay/pay.php?authority='+auth);
   assert.equal(s.sms[0].recipient,mobile);
