@@ -2,16 +2,18 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHmac} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
-import worker from './worker.js';
-import {DRAFT_REVISION,PATTERN_DRAFTS,patternSubmission,SIM_SUBSCRIPTION_KEYS,SIM_SUPPORT_KEYS,SIM_TEMPLATE_KEYS,validateSimTemplate} from './pattern-drafts.mjs';
-import {activeRenewalPattern,TEMPLATE,REVIEW_TEMPLATE} from './renewal-pay.mjs';
+import worker, {renderSubscriptionTemplate} from './worker.js';
+import {DRAFT_REVISION,PATTERN_DRAFTS,LEGACY_PATTERN_DRAFTS,patternSubmission,SIM_SUBSCRIPTION_KEYS,SIM_SUPPORT_KEYS,SIM_TEMPLATE_KEYS,validateSimTemplate} from './pattern-drafts.mjs';
+import {activeRenewalPattern,TEMPLATE,REVIEW_TEMPLATE,LEGACY_TEMPLATE} from './renewal-pay.mjs';
 
-test('all 14 drafts use Blue Panel customer copy and identify the real service to the reviewer',()=>{
+test('all 14 drafts use the polished Blue Panel hierarchy and preserve legacy matching',()=>{
   const keys=Object.keys(PATTERN_DRAFTS);
   assert.equal(keys.length,14);
+  assert.equal(Object.keys(LEGACY_PATTERN_DRAFTS).length,14);
   for(const key of keys){
     const p=patternSubmission(key);
-    assert.match(p.text,/^بلو پنل\n/);
+    assert.match(p.text,/^🔵 بلو پنل \| /);
+    assert.ok([...p.text].length<=500);
     assert.doesNotMatch(p.text,/bot\.blluepanel\.ir/i);
     assert.equal(p.website,'shop.bluepanel.sbs');
     assert.match(p.description,/BlueVPN \(سرویس VPN/);
@@ -19,11 +21,12 @@ test('all 14 drafts use Blue Panel customer copy and identify the real service t
   }
   assert.deepEqual(patternSubmission('paid_renewal').vars,[{var:'link',length:250,type:'str'}]);
   assert.throws(()=>patternSubmission('__proto__'));
-  const r={status:'active',code:'new',text:REVIEW_TEMPLATE},old={status:'active',code:'old',text:TEMPLATE};
-  assert.equal(activeRenewalPattern([r,old]).code,'old');
-  assert.equal(activeRenewalPattern([{...r,status:'rejected'}]),null);
-  assert.equal(activeRenewalPattern([r]).code,'new');
-  assert.equal(activeRenewalPattern([{...r,text:r.text+'\nhttps://old.example.ir'}]).code,'new');
+  const current={status:'active',code:'new',text:REVIEW_TEMPLATE},legacy={status:'active',code:'old',text:LEGACY_TEMPLATE};
+  assert.equal(activeRenewalPattern([legacy,current]).code,'new');
+  assert.equal(activeRenewalPattern([legacy]).code,'old');
+  assert.equal(activeRenewalPattern([{...current,status:'rejected'}]),null);
+  assert.equal(activeRenewalPattern([current]).code,'new');
+  assert.equal(activeRenewalPattern([{...current,text:current.text+'\nhttps://old.example.ir'}]).code,'new');
 });
 test('support page shows 14 drafts, rejects stale or unconfirmed posts and submits exactly one selected draft for review',async()=>{
   const sql=new DatabaseSync(':memory:');
