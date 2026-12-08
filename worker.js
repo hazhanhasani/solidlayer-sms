@@ -30,7 +30,7 @@ const get=async(e,k)=> (await e.DB.prepare("SELECT value FROM sms_settings WHERE
 const put=(e,k,v)=>e.DB.prepare("INSERT INTO sms_settings VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(k,v).run();
 const LEGACY_SMS_HOST=["bot","blluepanel","ir"].join(".");
 async function migrateSimTemplateText(e){
- const marker="sim_template_revision",current=await get(e,marker);if(current==="v6")return;
+ const marker="sim_template_revision",current=await get(e,marker);if(current==="v7")return;
  const rows=(await e.DB.prepare("SELECT key,value FROM sms_settings WHERE key LIKE 'template:%'").all()).results||[];
  const escaped=LEGACY_SMS_HOST.split(".").join("\\.");
  const pattern=new RegExp("(?:https?:\\/\\/)?"+escaped+"(?:\\/[^\\s]*)?","gi");
