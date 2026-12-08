@@ -25,9 +25,7 @@ patch("app/src/main/AndroidManifest.xml", [
     (
         '    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />',
         '    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n'
-        '    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />\n'
-        '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />\n'
-        '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING" />'
+        '    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />'
     ),
     (
         '        <service android:name=".GatewayService" android:exported="false" android:foregroundServiceType="remoteMessaging" />',
