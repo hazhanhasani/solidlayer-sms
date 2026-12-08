@@ -84,9 +84,13 @@ export async function startRenewal({db, api, patterns, line, cube, send, simSend
   if (!sendViaSim && !sendViaSms && !/^\d{6,22}$/.test(line??'')) return 'ابتدا خط فراز را در پنل انتخاب کنید.';
   if (sendViaSim && simTemplateEnabled===false) return 'قالب لینک پرداخت سیم‌کارت غیرفعال است؛ فاکتور یا پیامک ساخته نشد.';
   if (sendViaSms && smsTemplateEnabled===false) return 'قالب لینک پرداخت SMS.ir غیرفعال است؛ فاکتور یا پیامک ساخته نشد.';
-  if (sendViaSim || sendViaSms) {
-    try { validateRenewalSmsTemplate(sendViaSim ? (simTemplate || TEMPLATE) : (smsTemplate || TEMPLATE)); }
-    catch { return 'قالب لینک پرداخت معتبر نیست؛ فاکتور یا پیامک ساخته نشد.'; }
+  if (sendViaSim) {
+    try { validateRenewalSmsTemplate(simTemplate || TEMPLATE); }
+    catch { return 'قالب لینک پرداخت سیم‌کارت معتبر نیست؛ فاکتور یا پیامک ساخته نشد.'; }
+  }
+  if (sendViaSms) {
+    try { validateRenewalSmsTemplate(smsTemplate || TEMPLATE); }
+    catch { return 'قالب لینک پرداخت SMS.ir معتبر نیست؛ فاکتور یا پیامک ساخته نشد.'; }
   }
   const sub = await findSubscription(api, username);
   if (!eligible(sub,id) || revision(sub)!==f.get('revision')) return 'این اشتراک واجد شرایط طرح ۱۰۰۰ گیگابایت نیست یا مشخصات آن تغییر کرده است.';
