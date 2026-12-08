@@ -1,7 +1,7 @@
 import { PATTERN_DRAFTS, LEGACY_PATTERN_DRAFTS, SMS_FOOTER } from './pattern-drafts.mjs';
 import { findSubscription, revision, validCustomerName } from './customer-admin.mjs';
 
-export const PRICE = 200000;
+export const PRICE = 350000;
 export const QUOTA = 1000 * 1073741824;
 const PREVIOUS_TEMPLATE = 'بلو وی‌پی‌ان\nتمدید اشتراک یک‌ماهه (۱۰۰۰ گیگابایت)\nمبلغ اشتراک: ۲۰۰٬۰۰۰ تومان\nمبلغ نهایی در درگاه نمایش داده می‌شود.\nلینک پرداخت: %link%';
 export const LEGACY_TEMPLATE = 'BlueVPN | بلو پنل\nلینک پرداخت تمدید ۳۰ روزه اشتراک (۱۰۰۰ گیگابایت)\nمبلغ اشتراک: ۲۰۰٬۰۰۰ تومان\nمبلغ نهایی در درگاه نمایش داده می‌شود.\n%link%';
@@ -68,15 +68,23 @@ function expiry(sub) {
 function eligible(sub,id) {
   return sub && same(sub.id,id) && Number(sub.limit_usage) === QUOTA && expiry(sub);
 }
+export function expiredRenewalRequest(sub) {
+  if (!eligible(sub,sub?.id) || !validCustomerName(sub.username)) return null;
+  return new URLSearchParams({
+    id:String(sub.id),
+    username:String(sub.username),
+    revision:revision(sub),
+    request_id:crypto.randomUUID(),
+    confirm_send:'1'
+  });
+}
 export function activeRenewalPattern(patterns) {
   const normalize = value => norm(value).replace(/https?:\/\/\S+|(?:www\.)?[a-z0-9.-]+\.(?:ir|com|net|org|sbs|io)(?:\/\S*)?/gi,' ').replace(/\s+/g,' ').trim();
-  const exact = template=>patterns.filter(p=>p.status==='active' && /^[A-Za-z0-9_-]{1,80}$/.test(p.code) && normalize(p.text)===normalize(template));
-  for (const candidate of [TEMPLATE, LEGACY_TEMPLATE, PREVIOUS_TEMPLATE, LEGACY_PATTERN_DRAFTS.paid_renewal.text]) {
-    const matches=exact(candidate);
-    if(matches.length)return matches.length===1 ? matches[0] : null;
-  }
-  return null;
+  const matches=patterns.filter(p=>p.status==='active' && /^[A-Za-z0-9_-]{1,80}$/.test(p.code) && normalize(p.text)===normalize(TEMPLATE));
+  // Do not reuse a legacy approved pattern that still advertises the old price.
+  return matches.length===1 ? matches[0] : null;
 }
+
 export async function startRenewal({db, api, patterns, line, cube, send, simSend:sendViaSim, smsSend:sendViaSms, simTemplate, smsTemplate, simTemplateEnabled=true, smsTemplateEnabled=true, formatPhone, f, now=Date.now()}) {
   const id = String(f.get('id')??''), username = String(f.get('username')??''), token = String(f.get('request_id')??'');
   if (f.get('confirm_send')!=='1' || !ID.test(id) || !validCustomerName(username) || !UUID.test(token))

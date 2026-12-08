@@ -2,11 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHmac} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
-import worker, {renderSubscriptionTemplate} from './worker.js';
-import {DRAFT_REVISION,PATTERN_DRAFTS,LEGACY_PATTERN_DRAFTS,patternSubmission,SIM_SUBSCRIPTION_KEYS,SIM_SUPPORT_KEYS,SIM_TEMPLATE_KEYS,validateSimTemplate} from './pattern-drafts.mjs';
+import worker, {renderSubscriptionTemplate,processQueuedSimTests,startAutomaticRenewal} from './worker.js';
+import {DRAFT_REVISION,PATTERN_DRAFTS,LEGACY_PATTERN_DRAFTS,LEGACY_PAID_RENEWAL_TEMPLATE,patternSubmission,SIM_SUBSCRIPTION_KEYS,SIM_SUPPORT_KEYS,SIM_TEMPLATE_KEYS,validateSimTemplate} from './pattern-drafts.mjs';
 import {activeRenewalPattern,TEMPLATE,REVIEW_TEMPLATE,LEGACY_TEMPLATE} from './renewal-pay.mjs';
 
-test('all 14 drafts use the polished Blue Panel hierarchy and preserve legacy matching',()=>{
+test('all 14 drafts use the polished Blue Panel hierarchy and the 350k renewal price',()=>{
+  assert.equal(DRAFT_REVISION,'v7');
+  assert.match(PATTERN_DRAFTS.paid_renewal.text,/۳۵۰٬۰۰۰ تومان/);
   const keys=Object.keys(PATTERN_DRAFTS);
   assert.equal(keys.length,14);
   assert.equal(Object.keys(LEGACY_PATTERN_DRAFTS).length,14);
@@ -23,7 +25,7 @@ test('all 14 drafts use the polished Blue Panel hierarchy and preserve legacy ma
   assert.throws(()=>patternSubmission('__proto__'));
   const current={status:'active',code:'new',text:REVIEW_TEMPLATE},legacy={status:'active',code:'old',text:LEGACY_TEMPLATE};
   assert.equal(activeRenewalPattern([legacy,current]).code,'new');
-  assert.equal(activeRenewalPattern([legacy]).code,'old');
+  assert.equal(activeRenewalPattern([legacy]),null);
   assert.equal(activeRenewalPattern([{...current,status:'rejected'}]),null);
   assert.equal(activeRenewalPattern([current]).code,'new');
   assert.equal(activeRenewalPattern([{...current,text:current.text+'\nhttps://old.example.ir'}]).code,'new');
@@ -112,7 +114,7 @@ test('SIM support sends the editable stored template and migrates legacy message
     'template:welcome':'سلام\nhttps://'+oldHost,
     'template:ticket_received':'بلو پنل\nدرخواست %ticket_id% ثبت شد.',
     'template:activated':LEGACY_PATTERN_DRAFTS.activated.text.replace(/\n/g,'\r\n'),
-    'template:paid_renewal':LEGACY_TEMPLATE.replace(/\n/g,'\r\n'),
+    'template:paid_renewal':LEGACY_PAID_RENEWAL_TEMPLATE.replace(/\n/g,'\r\n'),
     'sim_template_enabled:ticket_received':'1'
   }))sql.prepare('INSERT INTO sms_settings VALUES (?,?)').run(k,v);
   const env={ADMIN_PASSWORD:'synthetic',ADMIN_TOTP_SECRET:'A'.repeat(32),SIM_GATEWAY_URL:'https://sim.example.test/api.php',SIM_GATEWAY_KEY:'a'.repeat(64),DB:db};
@@ -132,7 +134,7 @@ test('SIM support sends the editable stored template and migrates legacy message
     assert.equal(sql.prepare("SELECT value FROM sms_settings WHERE key='template:welcome'").get().value,'سلام');
     assert.equal(sql.prepare("SELECT value FROM sms_settings WHERE key='template:activated'").get().value,PATTERN_DRAFTS.activated.text);
     assert.equal(sql.prepare("SELECT value FROM sms_settings WHERE key='template:paid_renewal'").get().value,PATTERN_DRAFTS.paid_renewal.text);
-    assert.equal(sql.prepare("SELECT value FROM sms_settings WHERE key='sim_template_revision'").get().value,'v8');
+    assert.equal(sql.prepare("SELECT value FROM sms_settings WHERE key='sim_template_revision'").get().value,'v9');
     const form=new URLSearchParams({action:'support_send',support_kind:'ticket_received',mobile:'09123456789',ticket_id:'TK-123',username:'',sim_request_id:crypto.randomUUID(),confirm:'1'});
     const response=await worker.fetch(new Request(base+'/?page=support',{method:'POST',headers,body:form}),env);
     assert.equal(response.status,303);
@@ -172,5 +174,79 @@ test('SMS.ir manual support sends the same polished template and interpolates it
     assert.doesNotMatch(sent[0].messageText,/%ticket_id%/);
     const row=sql.prepare('SELECT s.state,d.provider FROM sms_events s JOIN sms_event_debug d ON d.event_id=s.id').get();
     assert.deepEqual({...row},{state:'accepted',provider:'smsir'});
+  }finally{globalThis.fetch=before;}
+});
+
+
+test('expired unlimited users receive one 350k renewal link and duplicate expiry scans do not bill or send twice',async()=>{
+  const sql=new DatabaseSync(':memory:');
+  sql.exec("CREATE TABLE sms_settings (key TEXT PRIMARY KEY,value TEXT);");
+  const db={
+    prepare(q){const mk=(...a)=>({all:async()=>({results:sql.prepare(q).all(...a)}),first:async()=>sql.prepare(q).get(...a),run:async()=>({meta:sql.prepare(q).run(...a)})});return {...mk(),bind:mk};},
+    batch:async xs=>Promise.all(xs.map(x=>x.run()))
+  };
+  const sub={id:58,username:'alpha',phone:'09120000000',limit_expire:Math.floor(Date.now()/1000)+86400,limit_usage:1000*1073741824,total_usage:47};
+  for(const [k,v] of Object.entries({provider:'sim','template:paid_renewal':PATTERN_DRAFTS.paid_renewal.text}))sql.prepare('INSERT INTO sms_settings VALUES (?,?)').run(k,v);
+  const env={DB:db,SOLIDLAYER_API_KEY:'fixture',CUBEPAY_API_TOKEN:'live-fixture',SIM_GATEWAY_URL:'https://sim.example.test/api.php',SIM_GATEWAY_KEY:'a'.repeat(64)};
+  const authority='f'.repeat(50),before=globalThis.fetch,calls={payments:0,sms:[]};
+  globalThis.fetch=async(url,opts={})=>{
+    const u=new URL(url);
+    if(u.origin==='https://sim.example.test'){
+      if(u.searchParams.get('action')==='health')return Response.json({ok:true,enabled:true,online_devices:1});
+      if(u.searchParams.get('action')==='send'){const body=JSON.parse(opts.body);calls.sms.push(body);return Response.json({ok:true,id:body.id,status:'queued'},{status:202});}
+    }
+    if(u.origin==='https://app.solidlayerco.com')return Response.json({items:[sub]});
+    if(u.origin==='https://cubevps.ir'){
+      calls.payments++;
+      return Response.json({success:true,authority,payment_link:'https://cubevps.ir/smspay/pay.php?authority='+authority,pay_amount:3500000,pay_amount_toman:350000,is_test:false});
+    }
+    throw Error('Unexpected request '+u.href);
+  };
+  try{
+    const first=await startAutomaticRenewal(env,sub,'sim');
+    assert.equal(first.state,'accepted');
+    assert.match(first.detail,/درگاه سیم‌کارت/);
+    assert.equal(calls.payments,1);
+    assert.equal(calls.sms.length,1);
+    assert.match(calls.sms[0].message,/۳۵۰٬۰۰۰ تومان/);
+    assert.match(calls.sms[0].message,/https:\/\/cubevps\.ir\/smspay\/pay\.php\?authority=/);
+    const second=await startAutomaticRenewal(env,sub,'sim');
+    assert.equal(second.state,'accepted');
+    assert.equal(calls.payments,1);
+    assert.equal(calls.sms.length,1);
+    const row=sql.prepare('SELECT state,sms_state,charge_rial FROM sms_paid_renewals WHERE subscription_id=?').get(String(sub.id));
+    assert.deepEqual({...row},{state:'pending',sms_state:'accepted',charge_rial:3500000});
+  }finally{globalThis.fetch=before;}
+});
+
+test('queued SIM test jobs use the gateway test flag and are never sent twice',async()=>{
+  const sql=new DatabaseSync(':memory:');
+  sql.exec("CREATE TABLE sms_settings (key TEXT PRIMARY KEY,value TEXT);");
+  const db={
+    prepare(q){const mk=(...a)=>({all:async()=>({results:sql.prepare(q).all(...a)}),first:async()=>sql.prepare(q).get(...a),run:async()=>({meta:sql.prepare(q).run(...a)})});return {...mk(),bind:mk};},
+    batch:async xs=>Promise.all(xs.map(x=>x.run()))
+  };
+  const env={DB:db,SIM_GATEWAY_URL:'https://sim.example.test/api.php',SIM_GATEWAY_KEY:'a'.repeat(64)};
+  const id='b'.repeat(64),mobile='09351382709',message='🔵 بلو پنل | پیام آزمایشی\nاین پیام برای بررسی اتصال سامانه پیامک ارسال شده است.';
+  const before=globalThis.fetch,sent=[];
+  globalThis.fetch=async(url,opts={})=>{
+    const u=new URL(url),action=u.searchParams.get('action');
+    if(action==='health')return Response.json({ok:true,enabled:true,online_devices:1});
+    if(action==='send'){const body=JSON.parse(opts.body);sent.push(body);return Response.json({ok:true,id:body.id,status:'queued'},{status:202});}
+    throw Error('Unexpected SIM action '+action);
+  };
+  try{
+    await processQueuedSimTests(env);
+    const now=Date.now();
+    sql.prepare("INSERT INTO sms_test_jobs(id,mobile,message,state,detail,created,updated) VALUES (?,?,?,'pending','',?,?)").run(id,mobile,message,now,now);
+    await processQueuedSimTests(env);
+    await processQueuedSimTests(env);
+    assert.equal(sent.length,1);
+    assert.equal(sent[0].id,id);
+    assert.equal(sent[0].mobile,mobile);
+    assert.equal(sent[0].message,message);
+    assert.equal(sent[0].test,true);
+    const row=sql.prepare('SELECT state FROM sms_test_jobs WHERE id=?').get(id);
+    assert.equal(row.state,'accepted');
   }finally{globalThis.fetch=before;}
 });

@@ -1,5 +1,5 @@
-import { PATTERN_DRAFTS as messageDrafts, LEGACY_PATTERN_DRAFTS, FARAZ_WEBSITE, MANUAL_SUPPORT_KEYS, DRAFT_REVISION as supportRevision, patternSubmission, SIM_SUBSCRIPTION_KEYS, SIM_TEMPLATE_KEYS, SIM_TEMPLATE_ALLOWED_VARIABLES, validateSimTemplate } from './pattern-drafts.mjs';
-import { startRenewal, renewalCallback, reconcileRenewals, renewalHistory, LEGACY_TEMPLATE as LEGACY_RENEW_SMS_TEMPLATE, REVIEW_TEMPLATE as RENEW_SMS_TEMPLATE, QUOTA as RENEW_QUOTA, validateRenewalSmsTemplate } from './renewal-pay.mjs';
+import { PATTERN_DRAFTS as messageDrafts, LEGACY_PATTERN_DRAFTS, LEGACY_PAID_RENEWAL_TEMPLATE, FARAZ_WEBSITE, MANUAL_SUPPORT_KEYS, DRAFT_REVISION as supportRevision, patternSubmission, SIM_SUBSCRIPTION_KEYS, SIM_TEMPLATE_KEYS, SIM_TEMPLATE_ALLOWED_VARIABLES, validateSimTemplate } from './pattern-drafts.mjs';
+import { startRenewal, expiredRenewalRequest, renewalCallback, reconcileRenewals, renewalHistory, LEGACY_TEMPLATE as LEGACY_RENEW_SMS_TEMPLATE, REVIEW_TEMPLATE as RENEW_SMS_TEMPLATE, QUOTA as RENEW_QUOTA, PRICE as RENEW_PRICE, validateRenewalSmsTemplate } from './renewal-pay.mjs';
 import { customerViewStyles, customerViews, pickCustomerStatus, pickCustomerView, customerUrl, renderCustomerList } from "./customer-ui.mjs";
 import { customerRequest, findSubscription, listServices, mutateCustomer, revision, validCustomerName } from "./customer-admin.mjs";
 import { deliveryFilters, deliveryHref, loadDelivery, deliveryCsv, smsStatuses, smsPeriods } from "./sms-delivery.mjs";
@@ -22,7 +22,7 @@ const simTemplateKeys=[...SIM_TEMPLATE_KEYS,"paid_renewal"];
 const simTemplateDefaults=Object.fromEntries(simTemplateKeys.map(k=>[k,messageDrafts[k].text]));
 const legacySimTemplateDefaults=Object.fromEntries([
   ...Object.entries(LEGACY_PATTERN_DRAFTS).filter(([k])=>k!=="paid_renewal").map(([k,d])=>[k,[d.text]]),
-  ["paid_renewal",[LEGACY_RENEW_SMS_TEMPLATE,LEGACY_PATTERN_DRAFTS.paid_renewal.text]]
+  ["paid_renewal",[LEGACY_RENEW_SMS_TEMPLATE,LEGACY_PATTERN_DRAFTS.paid_renewal.text,LEGACY_PAID_RENEWAL_TEMPLATE]]
 ]);
 
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -30,7 +30,7 @@ const get=async(e,k)=> (await e.DB.prepare("SELECT value FROM sms_settings WHERE
 const put=(e,k,v)=>e.DB.prepare("INSERT INTO sms_settings VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(k,v).run();
 const LEGACY_SMS_HOST=["bot","blluepanel","ir"].join(".");
 async function migrateSimTemplateText(e){
- const marker="sim_template_revision",current=await get(e,marker);if(current==="v8")return;
+ const marker="sim_template_revision",current=await get(e,marker);if(current==="v9")return;
  const rows=(await e.DB.prepare("SELECT key,value FROM sms_settings WHERE key LIKE 'template:%'").all()).results||[];
  const escaped=LEGACY_SMS_HOST.split(".").join("\\.");
  const pattern=new RegExp("(?:https?:\\/\\/)?"+escaped+"(?:\\/[^\\s]*)?","gi");
@@ -44,7 +44,7 @@ async function migrateSimTemplateText(e){
   const clean=knownOldDefault&&simTemplateDefaults[key]?simTemplateDefaults[key]:stripped;
   if(clean!==old)ops.push(e.DB.prepare("UPDATE sms_settings SET value=? WHERE key=?").bind(clean,row.key));
  }
- ops.push(e.DB.prepare("INSERT INTO sms_settings VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(marker,"v8"));
+ ops.push(e.DB.prepare("INSERT INTO sms_settings VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(marker,"v9"));
  await e.DB.batch(ops);
 }
 
@@ -81,6 +81,25 @@ async function trackedSimTest(e,f){
   }catch(err){state=err instanceof ConfigError||err.definiteReject?"skipped_config":"uncertain";const scope=({minute:"دقیقه‌ای",daily:"روزانه",recipient_hour:"هر شماره در ساعت"})[err.limitScope]||"ارسال";detail=err.definiteReject&&err.retryAfterMs?"سقف "+scope+" پیامک آزمایشی تکمیل شده؛ "+Math.ceil(err.retryAfterMs/1000)+" ثانیه بعد دوباره امتحان کنید.":String(err.message).slice(0,200);}
   await e.DB.batch([e.DB.prepare("UPDATE sms_events SET state=? WHERE id=?").bind(state,key),e.DB.prepare("INSERT OR REPLACE INTO sms_event_debug(event_id,provider,detail,receipt) VALUES (?,?,?,?)").bind(key,"sim",detail,receipt)]);
   return detail;
+}
+export async function processQueuedSimTests(e,now=Date.now()){
+ await e.DB.prepare("CREATE TABLE IF NOT EXISTS sms_test_jobs(id TEXT PRIMARY KEY,mobile TEXT NOT NULL,message TEXT NOT NULL,state TEXT NOT NULL,detail TEXT NOT NULL DEFAULT '',created INTEGER NOT NULL,updated INTEGER NOT NULL)").run();
+ await e.DB.prepare("UPDATE sms_test_jobs SET state='uncertain',updated=?,detail='worker interrupted; automatic retry blocked' WHERE state='sending' AND updated<?").bind(now,now-240000).run();
+ if((await get(e,"provider")||"sim")!=="sim"||!simReady(e))return;
+ const row=await e.DB.prepare("SELECT id,mobile,message FROM sms_test_jobs WHERE state='pending' ORDER BY created,id LIMIT 1").first();
+ if(!row)return;
+ const claim=await e.DB.prepare("UPDATE sms_test_jobs SET state='sending',updated=? WHERE id=? AND state='pending'").bind(now,row.id).run();
+ if(!claim.meta.changes)return;
+ try{
+  if(!/^[a-f0-9]{64}$/.test(String(row.id))||!/^09\d{9}$/.test(String(row.mobile))||typeof row.message!=="string"||!row.message.trim()||[...row.message].length>500)throw Error("invalid test job");
+  const health=await simHealth(e);
+  if(!health.enabled||health.online_devices<1)throw Error("SIM gateway offline");
+  await simSend(e,row.id,row.mobile,row.message,{test:true});
+  await e.DB.prepare("UPDATE sms_test_jobs SET state='accepted',updated=?,detail='queued by SIM gateway; delivery not yet confirmed' WHERE id=? AND state='sending'").bind(now,row.id).run();
+ }catch(err){
+  const state=err.definiteReject?"failed":"uncertain";
+  await e.DB.prepare("UPDATE sms_test_jobs SET state=?,updated=?,detail=? WHERE id=? AND state='sending'").bind(state,now,String(err.message||err).slice(0,200),row.id).run();
+ }
 }
 async function refreshSimDelivery(e){
   if(!simReady(e))return;
@@ -460,7 +479,46 @@ const events=[];
 if(!a&&!initial)events.push("welcome");
 if(a){if(!a.activated&&s.activated)events.push("activated");if(!a.expired&&s.expired)events.push("expired");if(!a.limited&&s.limited)events.push("limited");if(!low(a)&&low(s))events.push("low");if(a.enabled&&!s.enabled)events.push("disabled");if(s.limit>a.limit||Number(s.expiry)>Number(a.expiry))events.push("renewed");}
 const ms=expiryMs(u);if(warnDays>0&&a&&s.activated&&s.enabled&&!s.expired&&ms&&ms>now&&ms-now<=warnDays*86400000&&Number.isFinite(previousSync)&&ms-previousSync>warnDays*86400000)events.push("expiry_warning");
-for(const kind of events){detected++;const key=id+":"+kind+":"+(kind==="welcome"?"once":kind==="expiry_warning"?String(ms):JSON.stringify(s));const mobile=phone(u.phone);let state=!enabled?"skipped_disabled":!ready?"skipped_config":!mobile?"skipped_invalid_phone":"sending";const ins=await e.DB.prepare("INSERT OR IGNORE INTO sms_events VALUES (?,?,?,?)").bind(key,kind,state,now).run();if(!ins.meta.changes)continue;let detail=states[state]||state;let receipt="";if(state==="sending"&&provider==="sim"){await queueRetry(e,key,kind,u,0,"در صف ارسال کنترل‌شده سیم‌کارت");state="retry_pending";detail="در صف ارسال کنترل‌شده سیم‌کارت";}else if(state==="sending"){try{let result;if(provider==="faraz")result=await patternSend(e,mobile,kind,u);else result=await send(e,mobile,await renderSubscriptionTemplate(e,kind,u));state="accepted";detail="درخواست توسط سامانه پذیرفته شد؛ تحویل تأیید نشده";if(typeof result==="number"||typeof result==="string"&&/^[a-zA-Z0-9_-]{1,100}$/.test(result))receipt=String(result);}catch(err){state=err instanceof ConfigError?"skipped_config":"uncertain";if(provider==="faraz"&&err.definiteReject&&err.httpStatus===429&&retryStillValid({mobile,kind},c,c,warnDays,warnPct)){await queueRetry(e,key,kind,u);state="retry_pending";}detail=String(err.message).slice(0,240);await put(e,"last_error",kind+" / "+detail);}}await e.DB.batch([e.DB.prepare("UPDATE sms_events SET state=? WHERE id=?").bind(state,key),e.DB.prepare("INSERT OR REPLACE INTO sms_event_debug(event_id,provider,detail,receipt) VALUES (?,?,?,?)").bind(key,provider,detail,receipt)]);}
+for(const kind of events){
+ detected++;
+ const key=id+":"+kind+":"+(kind==="welcome"?"once":kind==="expiry_warning"?String(ms):JSON.stringify(s));
+ const mobile=phone(u.phone);
+ let state=!enabled?"skipped_disabled":!ready?"skipped_config":!mobile?"skipped_invalid_phone":"sending";
+ const ins=await e.DB.prepare("INSERT OR IGNORE INTO sms_events VALUES (?,?,?,?)").bind(key,kind,state,now).run();
+ if(!ins.meta.changes)continue;
+ let detail=states[state]||state,receipt="";
+ if(state==="sending"&&kind==="expired"&&Number(u.limit_usage)===RENEW_QUOTA&&expiryMs(u)){
+  try{
+   const result=await startAutomaticRenewal(e,u,provider);
+   state=result.state;detail=result.detail;receipt=result.receipt||"";
+   if(state==="uncertain"||state==="skipped_config")await put(e,"last_error",kind+" / "+detail);
+  }catch(err){
+   state="uncertain";detail=String(err.message||err).slice(0,240);
+   await put(e,"last_error",kind+" / "+detail);
+  }
+ }else if(state==="sending"&&provider==="sim"){
+  await queueRetry(e,key,kind,u,0,"در صف ارسال کنترل‌شده سیم‌کارت");
+  state="retry_pending";detail="در صف ارسال کنترل‌شده سیم‌کارت";
+ }else if(state==="sending"){
+  try{
+   let result;
+   if(provider==="faraz")result=await patternSend(e,mobile,kind,u);
+   else result=await send(e,mobile,await renderSubscriptionTemplate(e,kind,u));
+   state="accepted";detail="درخواست توسط سامانه پذیرفته شد؛ تحویل تأیید نشده";
+   if(typeof result==="number"||typeof result==="string"&&/^[a-zA-Z0-9_-]{1,100}$/.test(result))receipt=String(result);
+  }catch(err){
+   state=err instanceof ConfigError?"skipped_config":"uncertain";
+   if(provider==="faraz"&&err.definiteReject&&err.httpStatus===429&&retryStillValid({mobile,kind},c,c,warnDays,warnPct)){
+    await queueRetry(e,key,kind,u);state="retry_pending";
+   }
+   detail=String(err.message).slice(0,240);await put(e,"last_error",kind+" / "+detail);
+  }
+ }
+ await e.DB.batch([
+  e.DB.prepare("UPDATE sms_events SET state=? WHERE id=?").bind(state,key),
+  e.DB.prepare("INSERT OR REPLACE INTO sms_event_debug(event_id,provider,detail,receipt) VALUES (?,?,?,?)").bind(key,provider,detail,receipt)
+ ]);
+}
 if(old!==JSON.stringify(s))updates.push(e.DB.prepare("INSERT INTO sms_users VALUES (?,?) ON CONFLICT(id) DO UPDATE SET snapshot=excluded.snapshot").bind(id,JSON.stringify(s)));
 }
 if(updates.length)await e.DB.batch(updates);if(customerUpdates.length)await e.DB.batch(customerUpdates);
@@ -829,6 +887,41 @@ async function salesReconcileWalletTopups(e){try{await salesEnsureSchema(e);cons
 async function salesReconcileReferrals(e){try{if((await get(e,"sales_referral_enabled"))!=="1")return;const rows=(await e.DB.prepare("SELECT r.invitee_id,o.id,o.telegram_id,o.chat_id,o.product_snapshot FROM sms_sales_referrals r JOIN sms_sales_orders o ON o.telegram_id=r.invitee_id WHERE r.status='pending' AND o.status='fulfilled' AND o.id=(SELECT x.id FROM sms_sales_orders x WHERE x.telegram_id=r.invitee_id AND x.status='fulfilled' AND COALESCE(json_extract(x.product_snapshot,'$.is_trial'),0)=0 ORDER BY x.delivered_at LIMIT 1) ORDER BY o.delivered_at LIMIT 10").all()).results;for(const row of rows){let p={};try{p=JSON.parse(row.product_snapshot||"{}");}catch{}await salesRewardReferral(e,row,p);}}catch(err){console.error("Referral reconciliation failed:",String(err.message||err).slice(0,180));}}
 const headers={"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'"};
 const renewalDeps=e=>({db:e.DB,api:(...a)=>customerRequest(e.SOLIDLAYER_API_KEY,...a),cube:(...a)=>salesCubePayCall(e,...a)});
+
+export async function startAutomaticRenewal(e,u,provider=undefined){
+ const f=expiredRenewalRequest(u);
+ if(!f)return {state:"skipped_config",detail:"اشتراک نامحدود یا تاریخ پایان آن برای تمدید خودکار معتبر نیست."};
+ provider=provider||await get(e,"provider")||"sim";
+ const useSim=provider==="sim",useSmsIr=provider==="smsir";
+ const providerReady=useSim?simReady(e):useSmsIr?Boolean(e.SMS_API_KEY&&e.SMS_LINE_NUMBER):Boolean(e.FARAZ_API_KEY&&await get(e,"faraz_line"));
+ if(!e.SOLIDLAYER_API_KEY||!e.CUBEPAY_API_TOKEN||String(e.CUBEPAY_API_TOKEN).startsWith("test_")||!providerReady)
+  return {state:"skipped_config",detail:"تنظیمات درگاه پرداخت، پنل اشتراک یا پیامک برای تمدید خودکار کامل نیست."};
+ if(useSim){
+  const health=await simHealth(e);
+  if(!health.enabled||health.online_devices<1)return {state:"skipped_config",detail:"درگاه سیم‌کارت یا گوشی ارسال‌کننده آنلاین نیست."};
+ }
+ const paymentTemplate=await get(e,"template:paid_renewal")||RENEW_SMS_TEMPLATE;
+ const detail=await startRenewal({
+  ...renewalDeps(e),f,
+  line:useSim||useSmsIr?null:await get(e,"faraz_line"),
+  patterns:async()=>(await rawPatterns(e)).patterns,
+  formatPhone:phone,
+  send:body=>faraz(e,"/ws/v1/sms/pattern",body),
+  simTemplate:paymentTemplate,
+  smsTemplate:paymentTemplate,
+  simTemplateEnabled:(await get(e,"sim_template_enabled:paid_renewal"))!=="0",
+  smsTemplateEnabled:true,
+  ...(useSim?{simSend:async(oid,mobile,msg)=>simSend(e,await simId("renewal:"+oid),mobile,msg)}:
+    useSmsIr?{smsSend:async(oid,mobile,msg)=>{await send(e,mobile,msg);}}:{})
+ });
+ const row=await e.DB.prepare("SELECT state,sms_state,receipt FROM sms_paid_renewals WHERE subscription_id=? ORDER BY created DESC LIMIT 1").bind(String(u.id)).first().catch(()=>null);
+ if(row?.state==="pending"&&["accepted","sent","delivered"].includes(row.sms_state))
+  return {state:"accepted",detail,receipt:row.receipt||""};
+ if(row?.state==="pending"&&["review","sending"].includes(row.sms_state))
+  return {state:"uncertain",detail,receipt:row.receipt||""};
+ return {state:"skipped_config",detail};
+}
+
 const renewalStates={creating:"در حال ساخت",invoice_review:"فاکتور نیازمند بررسی",invoice_rejected:"فاکتور رد شد",price_review:"مبلغ یا محیط پرداخت تأیید نشد",pending:"در انتظار پرداخت",verifying:"در حال استعلام",verify_review:"پرداخت نیازمند بررسی",expired:"منقضی یا لغوشده",paid:"پرداخت تأیید شد",applying:"در حال تمدید",fulfillment_review:"تمدید نیازمند بررسی",fulfilled:"تمدید شد"};
 const renewalSmsStates={not_sent:"ارسال نشده",sending:"در حال ارسال",accepted:"در صف یا پذیرفته‌شده؛ تحویل تأیید نشده",sent:"ارسال به شبکه سیم‌کارت",delivered:"تحویل قطعی",failed:"ارسال ناموفق",review:"نتیجه نامشخص؛ نیازمند بررسی"};
 async function simGatewayHeartbeat(e){
@@ -865,7 +958,7 @@ async function simGatewayReady(e){
  const checked=Date.parse(await get(e,"sim_health_checked")||"");
  return simReady(e)&&(await get(e,"sim_health_ok"))==="1"&&Number.isFinite(checked)&&Date.now()-checked<120000;
 }
-export default {async scheduled(c,e,ctx){ctx.waitUntil((async()=>{await migrateSimTemplateText(e);await simGatewayHeartbeat(e);await sync(e);})());ctx.waitUntil(salesReconcileOrders(e));ctx.waitUntil(salesReconcileWalletTopups(e));ctx.waitUntil(salesReconcileReferrals(e));if(e.CUBEPAY_API_TOKEN&&e.SOLIDLAYER_API_KEY)ctx.waitUntil(reconcileRenewals(renewalDeps(e)).catch(()=>console.error("Paid renewal reconciliation failed")));},async fetch(r,e){
+export default {async scheduled(c,e,ctx){ctx.waitUntil((async()=>{await migrateSimTemplateText(e);await simGatewayHeartbeat(e);await sync(e);})());ctx.waitUntil(processQueuedSimTests(e));ctx.waitUntil(salesReconcileOrders(e));ctx.waitUntil(salesReconcileWalletTopups(e));ctx.waitUntil(salesReconcileReferrals(e));if(e.CUBEPAY_API_TOKEN&&e.SOLIDLAYER_API_KEY)ctx.waitUntil(reconcileRenewals(renewalDeps(e)).catch(()=>console.error("Paid renewal reconciliation failed")));},async fetch(r,e){
 const requestUrl=new URL(r.url),publicPath=requestUrl.pathname;
 if(publicPath==="/__health"){
  let table=false,count=null,error=null;
@@ -1089,7 +1182,7 @@ const customerSection=page==="customers"?await (async()=>{
     const canSend=cfg&&eligible&&history&&!open;
     const hint=!cfg?"درگاه پیامک و کلید واقعی CubePay باید تنظیم باشند.":!eligible?"این گزینه فقط برای اشتراک ۱۰۰۰ گیگابایتی با تاریخ اعتبار و موبایل معتبر است.":!history?"وضعیت فاکتورهای قبلی قابل بررسی نیست.":open?"یک فاکتور باز یا نیازمند بررسی وجود دارد؛ فاکتور تازه ساخته نمی‌شود.":(provider==="sim"?"قبل از ساخت فاکتور، فعال بودن درگاه و اتصال گوشی بررسی می‌شود.":"قبل از ساخت فاکتور، پترن فعال بررسی می‌شود.");
     const ledger=history?.length?'<div class="tablewrap"><table><thead><tr><th>زمان</th><th>وضعیت فاکتور</th><th>مبلغ درگاه</th><th>پیامک</th><th>شناسه پیگیری</th></tr></thead><tbody>'+history.map(h=>'<tr><td>'+esc(date(h.created))+'</td><td>'+esc(renewalStates[h.state]||"نامشخص")+'</td><td>'+(h.charge_rial?esc(num(h.charge_rial/10))+" تومان":"—")+'</td><td>'+esc(renewalSmsStates[h.sms_state]||"نامشخص")+'</td><td><bdi>'+esc(h.receipt||h.id)+'</bdi></td></tr>').join("")+'</tbody></table></div>':"";
-    detail+='<hr><h3>لینک پرداخت تمدید با پیامک</h3><p>۳۰ روز · ۱۰۰۰ گیگابایت · ۲۰۰٬۰۰۰ تومان قیمت اشتراک. مبلغ نهایی درگاه ممکن است متفاوت باشد. حجم و مصرف فعلی تغییر نمی‌کند.</p><p>'+esc(hint)+'</p>'+paymentFlash+
+    detail+='<hr><h3>لینک پرداخت تمدید با پیامک</h3><p>۳۰ روز · ۱۰۰۰ گیگابایت · '+esc(salesMoney(RENEW_PRICE))+' تومان قیمت اشتراک. مبلغ نهایی درگاه ممکن است متفاوت باشد. حجم و مصرف فعلی تغییر نمی‌کند.</p><p>'+esc(hint)+'</p>'+paymentFlash+
       (canSend?form(common+'<label class="switchline"><input type="checkbox" name="confirm_send" value="1" required> ساخت فاکتور واقعی و ارسال فقط به '+esc(phone(live.phone))+' را تأیید می‌کنم. ساخت فاکتور ممکن است برای فروشگاه کارمزد داشته باشد.</label>'+action("customer_paid_renew","ساخت فاکتور و ارسال پیامک","primary"),formClass):"")+
       '<details class="cms-history"><summary>متن پترن مورد نیاز در فراز</summary><p class="preview">'+esc(RENEW_SMS_TEMPLATE)+'</p><p>متغیر متنی link باید URL کامل CubePay را بپذیرد. <a href="/?page=support">درخواست تأیید پترن و پیگیری در پشتیبانی</a></p></details>'+ledger;
   }
