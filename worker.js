@@ -30,20 +30,21 @@ const get=async(e,k)=> (await e.DB.prepare("SELECT value FROM sms_settings WHERE
 const put=(e,k,v)=>e.DB.prepare("INSERT INTO sms_settings VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(k,v).run();
 const LEGACY_SMS_HOST=["bot","blluepanel","ir"].join(".");
 async function migrateSimTemplateText(e){
- const marker="sim_template_revision",current=await get(e,marker);if(current==="v7")return;
+ const marker="sim_template_revision",current=await get(e,marker);if(current==="v8")return;
  const rows=(await e.DB.prepare("SELECT key,value FROM sms_settings WHERE key LIKE 'template:%'").all()).results||[];
  const escaped=LEGACY_SMS_HOST.split(".").join("\\.");
  const pattern=new RegExp("(?:https?:\\/\\/)?"+escaped+"(?:\\/[^\\s]*)?","gi");
  const ops=[];
  for(const row of rows){
   const key=String(row.key).slice("template:".length),old=String(row.value??"");
-  const stripped=old.replace(pattern,"").replace(/https?:\/\/[ \t]*\n/g,"\n").replace(/[ \t]+\n/g,"\n").replace(/\n{3,}/g,"\n\n").trim();
+  const normalizedOld=old.replace(/\r\n?/g,"\n");
+  const stripped=normalizedOld.replace(pattern,"").replace(/https?:\/\/[ \t]*\n/g,"\n").replace(/[ \t]+\n/g,"\n").replace(/\n{3,}/g,"\n\n").trim();
   const oldDefaults=legacySimTemplateDefaults[key]||[];
-  const knownOldDefault=oldDefaults.some(oldDefault=>[old.trim(),stripped].includes(String(oldDefault).trim()));
+  const knownOldDefault=oldDefaults.some(oldDefault=>[normalizedOld.trim(),stripped].includes(String(oldDefault).trim()));
   const clean=knownOldDefault&&simTemplateDefaults[key]?simTemplateDefaults[key]:stripped;
   if(clean!==old)ops.push(e.DB.prepare("UPDATE sms_settings SET value=? WHERE key=?").bind(clean,row.key));
  }
- ops.push(e.DB.prepare("INSERT INTO sms_settings VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(marker,"v7"));
+ ops.push(e.DB.prepare("INSERT INTO sms_settings VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(marker,"v8"));
  await e.DB.batch(ops);
 }
 
