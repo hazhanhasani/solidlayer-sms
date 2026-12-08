@@ -1,5 +1,5 @@
-import { PATTERN_DRAFTS as messageDrafts, LEGACY_PATTERN_DRAFTS, FARAZ_WEBSITE, MANUAL_SUPPORT_KEYS, DRAFT_REVISION as supportRevision, patternSubmission, SIM_SUBSCRIPTION_KEYS, SIM_TEMPLATE_KEYS, SIM_TEMPLATE_ALLOWED_VARIABLES, validateSimTemplate } from './pattern-drafts.mjs';
-import { startRenewal, renewalCallback, reconcileRenewals, renewalHistory, LEGACY_TEMPLATE as LEGACY_RENEW_SMS_TEMPLATE, REVIEW_TEMPLATE as RENEW_SMS_TEMPLATE, QUOTA as RENEW_QUOTA, validateRenewalSmsTemplate } from './renewal-pay.mjs';
+import { PATTERN_DRAFTS as messageDrafts, LEGACY_PATTERN_DRAFTS, LEGACY_PAID_RENEWAL_TEMPLATE, FARAZ_WEBSITE, MANUAL_SUPPORT_KEYS, DRAFT_REVISION as supportRevision, patternSubmission, SIM_SUBSCRIPTION_KEYS, SIM_TEMPLATE_KEYS, SIM_TEMPLATE_ALLOWED_VARIABLES, validateSimTemplate } from './pattern-drafts.mjs';
+import { startRenewal, expiredRenewalRequest, renewalCallback, reconcileRenewals, renewalHistory, LEGACY_TEMPLATE as LEGACY_RENEW_SMS_TEMPLATE, REVIEW_TEMPLATE as RENEW_SMS_TEMPLATE, QUOTA as RENEW_QUOTA, PRICE as RENEW_PRICE, validateRenewalSmsTemplate } from './renewal-pay.mjs';
 import { customerViewStyles, customerViews, pickCustomerStatus, pickCustomerView, customerUrl, renderCustomerList } from "./customer-ui.mjs";
 import { customerRequest, findSubscription, listServices, mutateCustomer, revision, validCustomerName } from "./customer-admin.mjs";
 import { deliveryFilters, deliveryHref, loadDelivery, deliveryCsv, smsStatuses, smsPeriods } from "./sms-delivery.mjs";
@@ -22,7 +22,7 @@ const simTemplateKeys=[...SIM_TEMPLATE_KEYS,"paid_renewal"];
 const simTemplateDefaults=Object.fromEntries(simTemplateKeys.map(k=>[k,messageDrafts[k].text]));
 const legacySimTemplateDefaults=Object.fromEntries([
   ...Object.entries(LEGACY_PATTERN_DRAFTS).filter(([k])=>k!=="paid_renewal").map(([k,d])=>[k,[d.text]]),
-  ["paid_renewal",[LEGACY_RENEW_SMS_TEMPLATE,LEGACY_PATTERN_DRAFTS.paid_renewal.text]]
+  ["paid_renewal",[LEGACY_RENEW_SMS_TEMPLATE,LEGACY_PATTERN_DRAFTS.paid_renewal.text,LEGACY_PAID_RENEWAL_TEMPLATE]]
 ]);
 
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -30,7 +30,7 @@ const get=async(e,k)=> (await e.DB.prepare("SELECT value FROM sms_settings WHERE
 const put=(e,k,v)=>e.DB.prepare("INSERT INTO sms_settings VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(k,v).run();
 const LEGACY_SMS_HOST=["bot","blluepanel","ir"].join(".");
 async function migrateSimTemplateText(e){
- const marker="sim_template_revision",current=await get(e,marker);if(current==="v8")return;
+ const marker="sim_template_revision",current=await get(e,marker);if(current==="v9")return;
  const rows=(await e.DB.prepare("SELECT key,value FROM sms_settings WHERE key LIKE 'template:%'").all()).results||[];
  const escaped=LEGACY_SMS_HOST.split(".").join("\\.");
  const pattern=new RegExp("(?:https?:\\/\\/)?"+escaped+"(?:\\/[^\\s]*)?","gi");
@@ -44,7 +44,7 @@ async function migrateSimTemplateText(e){
   const clean=knownOldDefault&&simTemplateDefaults[key]?simTemplateDefaults[key]:stripped;
   if(clean!==old)ops.push(e.DB.prepare("UPDATE sms_settings SET value=? WHERE key=?").bind(clean,row.key));
  }
- ops.push(e.DB.prepare("INSERT INTO sms_settings VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(marker,"v8"));
+ ops.push(e.DB.prepare("INSERT INTO sms_settings VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(marker,"v9"));
  await e.DB.batch(ops);
 }
 
@@ -1089,7 +1089,7 @@ const customerSection=page==="customers"?await (async()=>{
     const canSend=cfg&&eligible&&history&&!open;
     const hint=!cfg?"درگاه پیامک و کلید واقعی CubePay باید تنظیم باشند.":!eligible?"این گزینه فقط برای اشتراک ۱۰۰۰ گیگابایتی با تاریخ اعتبار و موبایل معتبر است.":!history?"وضعیت فاکتورهای قبلی قابل بررسی نیست.":open?"یک فاکتور باز یا نیازمند بررسی وجود دارد؛ فاکتور تازه ساخته نمی‌شود.":(provider==="sim"?"قبل از ساخت فاکتور، فعال بودن درگاه و اتصال گوشی بررسی می‌شود.":"قبل از ساخت فاکتور، پترن فعال بررسی می‌شود.");
     const ledger=history?.length?'<div class="tablewrap"><table><thead><tr><th>زمان</th><th>وضعیت فاکتور</th><th>مبلغ درگاه</th><th>پیامک</th><th>شناسه پیگیری</th></tr></thead><tbody>'+history.map(h=>'<tr><td>'+esc(date(h.created))+'</td><td>'+esc(renewalStates[h.state]||"نامشخص")+'</td><td>'+(h.charge_rial?esc(num(h.charge_rial/10))+" تومان":"—")+'</td><td>'+esc(renewalSmsStates[h.sms_state]||"نامشخص")+'</td><td><bdi>'+esc(h.receipt||h.id)+'</bdi></td></tr>').join("")+'</tbody></table></div>':"";
-    detail+='<hr><h3>لینک پرداخت تمدید با پیامک</h3><p>۳۰ روز · ۱۰۰۰ گیگابایت · ۲۰۰٬۰۰۰ تومان قیمت اشتراک. مبلغ نهایی درگاه ممکن است متفاوت باشد. حجم و مصرف فعلی تغییر نمی‌کند.</p><p>'+esc(hint)+'</p>'+paymentFlash+
+    detail+='<hr><h3>لینک پرداخت تمدید با پیامک</h3><p>۳۰ روز · ۱۰۰۰ گیگابایت · '+esc(salesMoney(RENEW_PRICE))+' تومان قیمت اشتراک. مبلغ نهایی درگاه ممکن است متفاوت باشد. حجم و مصرف فعلی تغییر نمی‌کند.</p><p>'+esc(hint)+'</p>'+paymentFlash+
       (canSend?form(common+'<label class="switchline"><input type="checkbox" name="confirm_send" value="1" required> ساخت فاکتور واقعی و ارسال فقط به '+esc(phone(live.phone))+' را تأیید می‌کنم. ساخت فاکتور ممکن است برای فروشگاه کارمزد داشته باشد.</label>'+action("customer_paid_renew","ساخت فاکتور و ارسال پیامک","primary"),formClass):"")+
       '<details class="cms-history"><summary>متن پترن مورد نیاز در فراز</summary><p class="preview">'+esc(RENEW_SMS_TEMPLATE)+'</p><p>متغیر متنی link باید URL کامل CubePay را بپذیرد. <a href="/?page=support">درخواست تأیید پترن و پیگیری در پشتیبانی</a></p></details>'+ledger;
   }
