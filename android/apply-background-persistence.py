@@ -25,7 +25,8 @@ patch("app/src/main/AndroidManifest.xml", [
     (
         '    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />',
         '    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n'
-        '    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />'
+        '    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />\n'
+        '    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />'
     ),
     (
         '        <service android:name=".GatewayService" android:exported="false" android:foregroundServiceType="remoteMessaging" />',
@@ -142,7 +143,12 @@ patch("app/src/main/java/ir/solidlayer/smsgateway/MainActivity.java", [
         '        ArrayList<String> missing = new ArrayList<>();\n'
         '        if (checkSelfPermission(Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED) missing.add(Manifest.permission.SEND_SMS);\n'
         '        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) missing.add(Manifest.permission.POST_NOTIFICATIONS);\n'
-        '        if (!missing.isEmpty()) { status.setText("برای فعال‌سازی خودکار، مجوز پیامک و اعلان را تأیید کنید."); requestPermissions(missing.toArray(new String[0]), REQUEST_PERMISSIONS); return; }\n'
+        '        if (!missing.isEmpty()) {\n'
+        '            status.setText("برای فعال‌سازی خودکار، مجوز پیامک و اعلان را در تنظیمات برنامه تأیید کنید.");\n'
+        '            android.content.SharedPreferences p = getSharedPreferences("settings", MODE_PRIVATE);\n'
+        '            if (!p.getBoolean("runtime_permissions_prompted", false)) { p.edit().putBoolean("runtime_permissions_prompted", true).apply(); requestPermissions(missing.toArray(new String[0]), REQUEST_PERMISSIONS); }\n'
+        '            return;\n'
+        '        }\n'
         '        launch();\n'
         '    }\n'
         '\n'
