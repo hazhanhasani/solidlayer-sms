@@ -64,14 +64,15 @@ export const SIM_TEMPLATE_ALLOWED_VARIABLES = Object.freeze({
   paid_renewal: Object.freeze(['link'])
 });
 const SIM_TEMPLATE_REQUIRED = Object.freeze({
-  welcome: ['username', 'service'],
-  activated: ['username', 'service'],
-  expired: ['username', 'service'],
-  limited: ['username', 'service'],
-  low: ['username', 'service', 'remaining_volume'],
-  renewed: ['username', 'service', 'expire_date'],
-  disabled: ['username', 'service'],
-  expiry_warning: ['username', 'days_left', 'expire_date'],
+  // Keep the original minimum requirements so existing user-edited templates remain valid.
+  welcome: ['username'],
+  activated: ['username'],
+  expired: ['username'],
+  limited: ['username'],
+  low: ['username', 'remaining_volume'],
+  renewed: ['username', 'expire_date'],
+  disabled: ['username'],
+  expiry_warning: ['username', 'expire_date'],
   ticket_received: ['ticket_id'],
   ticket_followup: ['ticket_id'],
   ticket_resolved: ['ticket_id'],
@@ -88,7 +89,7 @@ export function patternSubmission(key) {
     website: SMS_FOOTER,
     description: 'BlueVPN (سرویس VPN؛ نام پنل مشتری: بلو پنل) | ' + d.label + ' | پیام تراکنشی برای مشترک همان اشتراک، بدون ارسال تبلیغاتی.' + (payment ? ' لینک کامل فاکتور CubePay.' : ''),
     category: payment ? 3 : 255,
-    vars: [...d.text.matchAll(/%([a-zA-Z_][a-zA-Z_0-9]*)%/g)].map(([, v]) => ({ var: v, length: ({ link: 250, username: 64 })[v] ?? 40, type: 'str' }))
+    vars: [...d.text.matchAll(/%([a-zA-Z_][a-zA-Z_0-9]*)%/g)].map(([, v]) => ({ var: v, length: ({ link: 250, username: 64, service: 64 })[v] ?? 40, type: 'str' }))
   };
 }
 
