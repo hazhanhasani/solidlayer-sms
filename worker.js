@@ -1,5 +1,5 @@
-import { PATTERN_DRAFTS as messageDrafts, FARAZ_WEBSITE, MANUAL_SUPPORT_KEYS, DRAFT_REVISION as supportRevision, patternSubmission, SIM_SUBSCRIPTION_KEYS, SIM_TEMPLATE_KEYS, validateSimTemplate } from './pattern-drafts.mjs';
-import { startRenewal, renewalCallback, reconcileRenewals, renewalHistory, TEMPLATE as LEGACY_RENEW_SMS_TEMPLATE, REVIEW_TEMPLATE as RENEW_SMS_TEMPLATE, QUOTA as RENEW_QUOTA, validateRenewalSmsTemplate } from './renewal-pay.mjs';
+import { PATTERN_DRAFTS as messageDrafts, LEGACY_PATTERN_DRAFTS, FARAZ_WEBSITE, MANUAL_SUPPORT_KEYS, DRAFT_REVISION as supportRevision, patternSubmission, SIM_SUBSCRIPTION_KEYS, SIM_TEMPLATE_KEYS, SIM_TEMPLATE_ALLOWED_VARIABLES, validateSimTemplate } from './pattern-drafts.mjs';
+import { startRenewal, renewalCallback, reconcileRenewals, renewalHistory, LEGACY_TEMPLATE as LEGACY_RENEW_SMS_TEMPLATE, REVIEW_TEMPLATE as RENEW_SMS_TEMPLATE, QUOTA as RENEW_QUOTA, validateRenewalSmsTemplate } from './renewal-pay.mjs';
 import { customerViewStyles, customerViews, pickCustomerStatus, pickCustomerView, customerUrl, renderCustomerList } from "./customer-ui.mjs";
 import { customerRequest, findSubscription, listServices, mutateCustomer, revision, validCustomerName } from "./customer-admin.mjs";
 import { deliveryFilters, deliveryHref, loadDelivery, deliveryCsv, smsStatuses, smsPeriods } from "./sms-delivery.mjs";
@@ -11,43 +11,58 @@ async function farazPatterns(e){return listData(await faraz(e,"/ws/v1/patterns")
 class ConfigError extends Error {}
 function expiryMs(u){const n=Number(u.limit_expire);if(Number.isFinite(n)&&n>=1000000000&&n<10000000000)return n*1000;if(Number.isFinite(n)&&n>=1000000000000&&n<10000000000000)return n;return null;}
 function expiryDate(u){if(u.expire_date)return String(u.expire_date);const ms=expiryMs(u);if(ms)return new Intl.DateTimeFormat("fa-IR-u-ca-persian-nu-latn",{timeZone:"Asia/Tehran",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date(ms));if(Number(u.limit_expire)===0&&u.activated)return "نامحدود";return "";}
-function subscriptionName(u){if(Number(u.limit_usage)===1000*1073741824)return "نامحدود";for(const v of [u.subscription_name,u.subscription_title,u.plan_name,u.plan_title,u.plan?.name,u.plan?.title]){if(typeof v==="string"&&v.trim())return v.trim().slice(0,100);}const quota=Number(u.limit_usage);if(Number.isFinite(quota)&&quota>0){const gb=Number((quota/1073741824).toFixed(2));if(gb>0)return gb+" گیگابایتی";}return String(u.username??"").trim()||"اشتراک";}
-async function patternSend(e,mobile,kind,u){let code=await effectivePattern(e,kind);if(await get(e,"pattern:"+kind)==="__off")throw new ConfigError("ارسال این رویداد غیرفعال است");const line=await get(e,"faraz_line");if(!code&&kind==="welcome"&&u.activated&&u.enabled!==false&&!u.expired_at&&!u.limited_at)code=await effectivePattern(e,"activated");if(!code)throw new ConfigError("پترن مناسب این رویداد انتخاب نشده");if(!line)throw new ConfigError("خط اشتراکی انتخاب نشده");if(!e.FARAZ_API_KEY)throw new ConfigError("FARAZ_API_KEY missing");const ps=JSON.parse(await get(e,"faraz_patterns")||"[]"),p=ps.find(x=>x.code===code);if(!p)throw new ConfigError("Pattern not confirmed active");const ms=expiryMs(u);const values={username:String(u.username??""),service:subscriptionName(u),remaining_volume:(Math.max(0,Number(u.limit_usage||0)-Number(u.total_usage||0))/1073741824).toFixed(2),expire_date:expiryDate(u),days_left:u.days_left??(ms?String(Math.max(0,Math.ceil((ms-Date.now())/86400000))):"")};const attributes={};const names=[...new Set([...p.text.matchAll(/%([a-zA-Z_][a-zA-Z0-9_]*)%/g)].map(x=>x[1]).concat(Array.isArray(p.vars)?p.vars.map(v=>typeof v==="string"?v:v.var).filter(Boolean):[]))];for(const k of names){if(!Object.hasOwn(values,k)||!values[k])throw new ConfigError("Missing pattern variable: "+k);attributes[k]=String(values[k]);}return faraz(e,"/ws/v1/sms/pattern",{code,attributes,recipient:mobile,line_number:line,number_format:"english"});}
+function formatSmsVolume(bytes){const gb=Math.max(0,Number(bytes)||0)/1073741824;return new Intl.NumberFormat("en-US",{maximumFractionDigits:2}).format(gb);}
+function subscriptionName(u){if(Number(u.limit_usage)===1000*1073741824)return "نامحدود";for(const v of [u.subscription_name,u.subscription_title,u.plan_name,u.plan_title,u.plan?.name,u.plan?.title]){if(typeof v==="string"&&v.trim())return v.trim().slice(0,100);}const quota=Number(u.limit_usage);if(Number.isFinite(quota)&&quota>0){const gb=formatSmsVolume(quota);if(gb!=="0")return gb+" گیگابایتی";}return String(u.username??"").trim()||"اشتراک";}
+async function patternSend(e,mobile,kind,u){let code=await effectivePattern(e,kind);if(await get(e,"pattern:"+kind)==="__off")throw new ConfigError("ارسال این رویداد غیرفعال است");const line=await get(e,"faraz_line");if(!code&&kind==="welcome"&&u.activated&&u.enabled!==false&&!u.expired_at&&!u.limited_at)code=await effectivePattern(e,"activated");if(!code)throw new ConfigError("پترن مناسب این رویداد انتخاب نشده");if(!line)throw new ConfigError("خط اشتراکی انتخاب نشده");if(!e.FARAZ_API_KEY)throw new ConfigError("FARAZ_API_KEY missing");const ps=JSON.parse(await get(e,"faraz_patterns")||"[]"),p=ps.find(x=>x.code===code);if(!p)throw new ConfigError("Pattern not confirmed active");const ms=expiryMs(u);const values={username:String(u.username??""),service:subscriptionName(u),remaining_volume:formatSmsVolume(Math.max(0,Number(u.limit_usage||0)-Number(u.total_usage||0))),expire_date:expiryDate(u),days_left:u.days_left??(ms?String(Math.max(0,Math.ceil((ms-Date.now())/86400000))):"")};const attributes={};const names=[...new Set([...p.text.matchAll(/%([a-zA-Z_][a-zA-Z0-9_]*)%/g)].map(x=>x[1]).concat(Array.isArray(p.vars)?p.vars.map(v=>typeof v==="string"?v:v.var).filter(Boolean):[]))];for(const k of names){if(!Object.hasOwn(values,k)||!values[k])throw new ConfigError("Missing pattern variable: "+k);attributes[k]=String(values[k]);}return faraz(e,"/ws/v1/sms/pattern",{code,attributes,recipient:mobile,line_number:line,number_format:"english"});}
 const labels={sim_test:"ارسال آزمایشی سیم‌کارت",faraz_test:"ارسال آزمایشی فراز",welcome:"خوش‌آمدگویی",activated:"فعال‌سازی",expired:"پایان اعتبار",limited:"پایان حجم",low:"هشدار حجم",renewed:"تمدید",disabled:"غیرفعال‌سازی",expiry_warning:"هشدار نزدیک انقضا",ticket_received:"ثبت درخواست پشتیبانی",ticket_resolved:"رفع مشکل",maintenance:"اختلال سرویس",restored:"رفع اختلال",ticket_followup:"پیگیری پشتیبانی",paid_renewal:"لینک پرداخت تمدید اشتراک"};
 const states={retry_pending:"در صف تلاش مجدد",accepted:"پذیرفته شده (تحویل تأیید نشده)",sending:"در حال ارسال",uncertain:"نتیجه نامشخص؛ ارسال مجدد خودکار ممنوع",skipped:"ارسال نشده؛ علت قدیمی نامشخص",skipped_invalid_phone:"شماره موبایل نامعتبر",skipped_config_or_disabled:"ارسال خاموش یا تنظیمات ناقص",skipped_no_pattern:"پترن انتخاب نشده",skipped_disabled:"ارسال خودکار خاموش",skipped_config:"تنظیمات یا متغیر پترن ناقص"};
 function explain(v){if(!v)return "—";const m={"accepted":"درخواست پذیرفته شد؛ تحویل هنوز تأیید نشده","Faraz accepted":"درخواست فراز پذیرفته شد؛ تحویل هنوز تأیید نشده","Invalid mobile":"شماره موبایل معتبر وارد کنید","Missing SMS configuration":"کلید API یا خط SMS.ir تنظیم نشده","Missing pattern or shared line":"خط اشتراکی یا پترن انتخاب نشده","Pattern not confirmed active":"پترن فعال در فهرست یافت نشد","FARAZ_API_KEY missing":"کلید فراز در Secrets تنظیم نشده","Unknown Faraz list response":"ساختار پاسخ فهرست فراز شناخته نشد"};return m[v]||String(v).replace("Missing pattern variable: ","مقدار متغیر پترن موجود نیست: ").replace("SMS.ir HTTP 400 status 123","SMS.ir: خطای ۱۲۳؛ وضعیت فعال‌سازی خط را بررسی کنید (HTTP 400)").replace("The operation was aborted","مهلت پاسخ سامانه پایان یافت");}
-const templates={welcome:"کاربر گرامی، اشتراک شما با موفقیت ایجاد شد. خوش آمدید.",activated:"اشتراک شما فعال شد.",expired:"اعتبار اشتراک شما به پایان رسید.",limited:"حجم اشتراک شما به پایان رسید.",low:"کمتر از ۱۰ درصد حجم اشتراک شما باقی مانده است.",renewed:"اشتراک شما تمدید شد.",disabled:"اشتراک شما غیرفعال شد.",expiry_warning:"کمتر از سه روز تا پایان اعتبار اشتراک باقی مانده است."};
+const templates=Object.fromEntries(SIM_SUBSCRIPTION_KEYS.map(k=>[k,messageDrafts[k].text]));
 const simTemplateKeys=[...SIM_TEMPLATE_KEYS,"paid_renewal"];
-const simTemplateDefaults=Object.fromEntries(SIM_TEMPLATE_KEYS.map(k=>[k,messageDrafts[k]?.text||templates[k]]));
-simTemplateDefaults.paid_renewal=LEGACY_RENEW_SMS_TEMPLATE;
+const simTemplateDefaults=Object.fromEntries(simTemplateKeys.map(k=>[k,messageDrafts[k].text]));
+const legacySimTemplateDefaults=Object.fromEntries([
+  ...Object.entries(LEGACY_PATTERN_DRAFTS).map(([k,d])=>[k,d.text]),
+  ["paid_renewal",LEGACY_RENEW_SMS_TEMPLATE]
+]);
 
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const get=async(e,k)=> (await e.DB.prepare("SELECT value FROM sms_settings WHERE key=?").bind(k).first())?.value;
 const put=(e,k,v)=>e.DB.prepare("INSERT INTO sms_settings VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(k,v).run();
 const LEGACY_SMS_HOST=["bot","blluepanel","ir"].join(".");
 async function migrateSimTemplateText(e){
- const marker="sim_template_revision",current=await get(e,marker);if(current==="v5")return;
+ const marker="sim_template_revision",current=await get(e,marker);if(current==="v6")return;
  const rows=(await e.DB.prepare("SELECT key,value FROM sms_settings WHERE key LIKE 'template:%'").all()).results||[];
  const escaped=LEGACY_SMS_HOST.split(".").join("\\.");
  const pattern=new RegExp("(?:https?:\\/\\/)?"+escaped+"(?:\\/[^\\s]*)?","gi");
- const ops=[];for(const row of rows){const old=String(row.value??""),clean=old.replace(pattern,"").replace(/https?:\/\/[ \t]*\n/g,"\n").replace(/[ \t]+\n/g,"\n").replace(/\n{3,}/g,"\n\n").trim();if(clean!==old)ops.push(e.DB.prepare("UPDATE sms_settings SET value=? WHERE key=?").bind(clean,row.key));}
- ops.push(e.DB.prepare("INSERT INTO sms_settings VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(marker,"v5"));
+ const ops=[];
+ for(const row of rows){
+  const key=String(row.key).slice("template:".length),old=String(row.value??"");
+  const stripped=old.replace(pattern,"").replace(/https?:\/\/[ \t]*\n/g,"\n").replace(/[ \t]+\n/g,"\n").replace(/\n{3,}/g,"\n\n").trim();
+  const oldDefault=legacySimTemplateDefaults[key];
+  const knownOldDefault=oldDefault&&([old.trim(),stripped].includes(String(oldDefault).trim()));
+  const clean=knownOldDefault&&simTemplateDefaults[key]?simTemplateDefaults[key]:stripped;
+  if(clean!==old)ops.push(e.DB.prepare("UPDATE sms_settings SET value=? WHERE key=?").bind(clean,row.key));
+ }
+ ops.push(e.DB.prepare("INSERT INTO sms_settings VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(marker,"v6"));
  await e.DB.batch(ops);
 }
+
 function phone(s){s=String(s??"").replace(/[۰-۹]/g,c=>"۰۱۲۳۴۵۶۷۸۹".indexOf(c)).replace(/[٠-٩]/g,c=>"٠١٢٣٤٥٦٧٨٩".indexOf(c)).replace(/[\s-]/g,"").replace(/^(\+98|0098|98)/,"0");if(/^9\d{9}$/.test(s))s="0"+s;return /^09\d{9}$/.test(s)?s:null}
 async function send(e,mobile,message){const r=await fetch("https://api.sms.ir/v1/send/bulk",{method:"POST",signal:AbortSignal.timeout(10000),headers:{"X-API-KEY":e.SMS_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({lineNumber:Number(String(e.SMS_LINE_NUMBER).trim().replace(/^\+98/,"")),messageText:message,mobiles:[mobile]})});const j=await r.json();if(!r.ok||j.status!==1)throw Error("SMS.ir HTTP "+r.status+" status "+String(j.status));}
-async function renderSimTemplate(e,kind,u,extra={}){
-  if(!SIM_TEMPLATE_KEYS.includes(kind))throw new ConfigError("رویداد قالب سیم‌کارت معتبر نیست");
-  if(await get(e,"sim_template_enabled:"+kind)==="0")throw new ConfigError("قالب این رویداد غیرفعال است");
+export async function renderSubscriptionTemplate(e,kind,u,extra={},checkSimEnabled=false){
+  if(!SIM_TEMPLATE_KEYS.includes(kind))throw new ConfigError("رویداد قالب پیامک معتبر نیست");
+  if(checkSimEnabled&&await get(e,"sim_template_enabled:"+kind)==="0")throw new ConfigError("قالب این رویداد غیرفعال است");
   const text=(await get(e,"template:"+kind))||simTemplateDefaults[kind]||templates[kind];
-  try{validateSimTemplate(kind,text);}catch(err){throw new ConfigError("قالب سیم‌کارت نامعتبر است: "+String(err.message).slice(0,120));}
+  try{validateSimTemplate(kind,text);}catch(err){throw new ConfigError("قالب پیامک نامعتبر است: "+String(err.message).slice(0,120));}
   const normalized={...u,limit_usage:Number(u.limit_usage??u.limit??0),total_usage:Number(u.total_usage??u.usage??0),limit_expire:u.limit_expire??u.expiry??null,subscription_name:u.subscription_name??u.title,expire_date:u.expire_date||u.expiry_date||undefined};
   const ms=expiryMs(normalized);
-  const values={username:String(normalized.username??""),service:subscriptionName(normalized),remaining_volume:(Math.max(0,normalized.limit_usage-normalized.total_usage)/1073741824).toFixed(2),expire_date:expiryDate(normalized),days_left:normalized.days_left??(ms?String(Math.max(0,Math.ceil((ms-Date.now())/86400000))):Number(normalized.limit_expire)===0&&normalized.activated?"نامحدود":""),ticket_id:String(extra.ticket_id??normalized.ticket_id??"")};
-  const rendered=text.replace(/%([a-zA-Z_][a-zA-Z0-9_]*)%/g,(_,name)=>{if(!Object.hasOwn(values,name)||!values[name])throw new ConfigError("Missing SIM template variable: "+name);return values[name];});
+  const values={username:String(normalized.username??""),service:subscriptionName(normalized),remaining_volume:formatSmsVolume(Math.max(0,normalized.limit_usage-normalized.total_usage)),expire_date:expiryDate(normalized),days_left:normalized.days_left??(ms?String(Math.max(0,Math.ceil((ms-Date.now())/86400000))):Number(normalized.limit_expire)===0&&normalized.activated?"نامحدود":""),ticket_id:String(extra.ticket_id??normalized.ticket_id??"")};
+  const rendered=text.replace(/%([a-zA-Z_][a-zA-Z0-9_]*)%/g,(_,name)=>{if(!Object.hasOwn(values,name)||!values[name])throw new ConfigError("Missing SMS template variable: "+name);return values[name];});
   if([...rendered].length>500)throw new ConfigError("متن نهایی پیامک بیش از ۵۰۰ نویسه است");
   return rendered;
 }
+async function renderSimTemplate(e,kind,u,extra={}){return renderSubscriptionTemplate(e,kind,u,extra,true);}
+
 async function trackedSimTest(e,f){
   const mobile=phone(f.get("mobile")),token=String(f.get("request_id")||""),kind=String(f.get("kind")||"activated");
   if(!SIM_TEMPLATE_KEYS.includes(kind))throw new ConfigError("نوع قالب آزمایشی معتبر نیست");
