@@ -79,7 +79,7 @@ export function expiredRenewalRequest(sub) {
   });
 }
 export function activeRenewalPattern(patterns) {
-  const normalize = value => norm(value).replace(/https?:\\/\\/\\S+|(?:www\\.)?[a-z0-9.-]+\\.(?:ir|com|net|org|sbs|io)(?:\\/\\S*)?/gi,' ').replace(/\\s+/g,' ').trim();
+  const normalize = value => norm(value).replace(/https?:\/\/\S+|(?:www\.)?[a-z0-9.-]+\.(?:ir|com|net|org|sbs|io)(?:\/\S*)?/gi,' ').replace(/\s+/g,' ').trim();
   const matches=patterns.filter(p=>p.status==='active' && /^[A-Za-z0-9_-]{1,80}$/.test(p.code) && normalize(p.text)===normalize(TEMPLATE));
   // Do not reuse a legacy approved pattern that still advertises the old price.
   return matches.length===1 ? matches[0] : null;
