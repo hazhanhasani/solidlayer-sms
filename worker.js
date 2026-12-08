@@ -848,6 +848,41 @@ async function salesReconcileWalletTopups(e){try{await salesEnsureSchema(e);cons
 async function salesReconcileReferrals(e){try{if((await get(e,"sales_referral_enabled"))!=="1")return;const rows=(await e.DB.prepare("SELECT r.invitee_id,o.id,o.telegram_id,o.chat_id,o.product_snapshot FROM sms_sales_referrals r JOIN sms_sales_orders o ON o.telegram_id=r.invitee_id WHERE r.status='pending' AND o.status='fulfilled' AND o.id=(SELECT x.id FROM sms_sales_orders x WHERE x.telegram_id=r.invitee_id AND x.status='fulfilled' AND COALESCE(json_extract(x.product_snapshot,'$.is_trial'),0)=0 ORDER BY x.delivered_at LIMIT 1) ORDER BY o.delivered_at LIMIT 10").all()).results;for(const row of rows){let p={};try{p=JSON.parse(row.product_snapshot||"{}");}catch{}await salesRewardReferral(e,row,p);}}catch(err){console.error("Referral reconciliation failed:",String(err.message||err).slice(0,180));}}
 const headers={"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'"};
 const renewalDeps=e=>({db:e.DB,api:(...a)=>customerRequest(e.SOLIDLAYER_API_KEY,...a),cube:(...a)=>salesCubePayCall(e,...a)});
+
+export async function startAutomaticRenewal(e,u,provider=undefined){
+ const f=expiredRenewalRequest(u);
+ if(!f)return {state:"skipped_config",detail:"اشتراک نامحدود یا تاریخ پایان آن برای تمدید خودکار معتبر نیست."};
+ provider=provider||await get(e,"provider")||"sim";
+ const useSim=provider==="sim",useSmsIr=provider==="smsir";
+ const providerReady=useSim?simReady(e):useSmsIr?Boolean(e.SMS_API_KEY&&e.SMS_LINE_NUMBER):Boolean(e.FARAZ_API_KEY&&await get(e,"faraz_line"));
+ if(!e.SOLIDLAYER_API_KEY||!e.CUBEPAY_API_TOKEN||String(e.CUBEPAY_API_TOKEN).startsWith("test_")||!providerReady)
+  return {state:"skipped_config",detail:"تنظیمات درگاه پرداخت، پنل اشتراک یا پیامک برای تمدید خودکار کامل نیست."};
+ if(useSim){
+  const health=await simHealth(e);
+  if(!health.enabled||health.online_devices<1)return {state:"skipped_config",detail:"درگاه سیم‌کارت یا گوشی ارسال‌کننده آنلاین نیست."};
+ }
+ const paymentTemplate=await get(e,"template:paid_renewal")||RENEW_SMS_TEMPLATE;
+ const detail=await startRenewal({
+  ...renewalDeps(e),f,
+  line:useSim||useSmsIr?null:await get(e,"faraz_line"),
+  patterns:async()=>(await rawPatterns(e)).patterns,
+  formatPhone:phone,
+  send:body=>faraz(e,"/ws/v1/sms/pattern",body),
+  simTemplate:paymentTemplate,
+  smsTemplate:paymentTemplate,
+  simTemplateEnabled:(await get(e,"sim_template_enabled:paid_renewal"))!=="0",
+  smsTemplateEnabled:true,
+  ...(useSim?{simSend:async(oid,mobile,msg)=>simSend(e,await simId("renewal:"+oid),mobile,msg)}:
+    useSmsIr?{smsSend:async(oid,mobile,msg)=>{await send(e,mobile,msg);}}:{})
+ });
+ const row=await e.DB.prepare("SELECT state,sms_state,receipt FROM sms_paid_renewals WHERE subscription_id=? ORDER BY created DESC LIMIT 1").bind(String(u.id)).first().catch(()=>null);
+ if(row?.state==="pending"&&["accepted","sent","delivered"].includes(row.sms_state))
+  return {state:"accepted",detail,receipt:row.receipt||""};
+ if(row?.state==="pending"&&["review","sending"].includes(row.sms_state))
+  return {state:"uncertain",detail,receipt:row.receipt||""};
+ return {state:"skipped_config",detail};
+}
+
 const renewalStates={creating:"در حال ساخت",invoice_review:"فاکتور نیازمند بررسی",invoice_rejected:"فاکتور رد شد",price_review:"مبلغ یا محیط پرداخت تأیید نشد",pending:"در انتظار پرداخت",verifying:"در حال استعلام",verify_review:"پرداخت نیازمند بررسی",expired:"منقضی یا لغوشده",paid:"پرداخت تأیید شد",applying:"در حال تمدید",fulfillment_review:"تمدید نیازمند بررسی",fulfilled:"تمدید شد"};
 const renewalSmsStates={not_sent:"ارسال نشده",sending:"در حال ارسال",accepted:"در صف یا پذیرفته‌شده؛ تحویل تأیید نشده",sent:"ارسال به شبکه سیم‌کارت",delivered:"تحویل قطعی",failed:"ارسال ناموفق",review:"نتیجه نامشخص؛ نیازمند بررسی"};
 async function simGatewayHeartbeat(e){
