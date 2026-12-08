@@ -46,7 +46,7 @@ function contactNotes(mixed $v): string {
  if(!is_string($v))fail(422,'توضیحات مخاطب معتبر نیست.');$v=trim($v);if(!preg_match('//u',$v)||preg_match_all('/./us',$v)>500)fail(422,'توضیحات حداکثر ۵۰۰ نویسه است.');return $v;
 }
 function contactConsent(mixed $v): int {
- return in_array(mb_strtolower(trim((string)$v),'UTF-8'),['1','yes','true','بله','دارد','رضایت','مجاز'],true)?1:0;
+ return in_array(strtolower(trim((string)$v)),['1','yes','true','بله','دارد','رضایت','مجاز'],true)?1:0;
 }
 function contactCsvSafe(mixed $v): string {
  $v=(string)$v;return preg_match('/^[\s]*[=+\-@]/u',$v)?"'".$v:$v;
@@ -72,7 +72,7 @@ function importContacts(PDO $d,int $now): array {
  rewind($fh);$headers=fgetcsv($fh,0,$delimiter,'"','');
  if(!is_array($headers)){fclose($fh);fail(422,'سربرگ CSV خوانده نشد.');}
  $headers[0]=preg_replace('/^\xEF\xBB\xBF/','',(string)$headers[0]);
- $map=[];foreach($headers as $idx=>$header){$key=mb_strtolower(trim((string)$header),'UTF-8');$map[$key]=$idx;}
+ $map=[];foreach($headers as $idx=>$header){$key=strtolower(trim((string)$header));$map[$key]=$idx;}
  $find=static function(array $keys)use($map):?int{foreach($keys as $key)if(array_key_exists($key,$map))return (int)$map[$key];return null;};
  $nameCol=$find(['name','نام','نام مخاطب']);$mobileCol=$find(['mobile','phone','شماره','شماره موبایل','موبایل']);
  if($nameCol===null||$mobileCol===null){fclose($fh);fail(422,'ستون‌های name و mobile در سربرگ CSV الزامی هستند.');}
@@ -91,12 +91,12 @@ function importContacts(PDO $d,int $now): array {
  return [$imported,$skipped];
 }
 function renderContacts(PDO $d,string $flash): never {
- $q=trim((string)($_GET['q']??''));if(preg_match_all('/./us',$q)>80)$q=mb_substr($q,0,80,'UTF-8');
+ $q=trim((string)($_GET['q']??''));if(!preg_match('//u',$q))$q='';if(preg_match('/^.{0,80}/us',$q,$qm))$q=$qm[0];
  $group=trim((string)($_GET['group']??''));$where=[];$params=[];
  if($q!==''){$where[]='(c.name LIKE ? OR c.mobile LIKE ?)';$params[]='%'.$q.'%';$params[]='%'.$q.'%';}
  if($group!==''){$where[]='c.group_name=?';$params[]=$group;}
  $whereSql=$where?' WHERE '.implode(' AND ',$where):'';
- $total=(int)sql($d,'SELECT COUNT(*) FROM sl_contacts'.$whereSql,$params)->fetchColumn();
+ $total=(int)sql($d,'SELECT COUNT(*) FROM sl_contacts c'.$whereSql,$params)->fetchColumn();
  $consented=(int)sql($d,'SELECT COUNT(*) FROM sl_contacts WHERE consent=1')->fetchColumn();
  $pageNo=max(1,min(10000,(int)($_GET['p']??1)));$offset=($pageNo-1)*50;
  $rows=sql($d,'SELECT c.*,IF(b.mobile IS NULL,0,1) AS blocked FROM sl_contacts c LEFT JOIN sl_blocklist b ON b.mobile=c.mobile'.$whereSql.' ORDER BY c.name,c.id LIMIT 51 OFFSET '.$offset,$params)->fetchAll();
