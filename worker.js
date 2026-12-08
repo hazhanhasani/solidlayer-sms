@@ -443,6 +443,7 @@ async function sync(e){
 if(!e.SOLIDLAYER_API_KEY){await put(e,"last_sync_error","کلید SolidLayer تنظیم نشده");return;}
 const now=Date.now(), lock=await e.DB.prepare("INSERT INTO sms_settings VALUES ('lock',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE CAST(sms_settings.value AS INTEGER) < ?").bind(String(now),now-240000).run();if(!lock.meta.changes)return;
 try{
+await migrateSimTemplateText(e);
 await e.DB.prepare("UPDATE sms_events SET state=\'uncertain\' WHERE state=\'sending\' AND created < ?").bind(now-240000).run();
 const initial=!(await get(e,"initialized"));const previousSync=Date.parse(await get(e,"last_sync")||"");let found=0,detected=0;const mobiles=new Set(),activeIds=new Set(),groups=Object.fromEntries(Object.keys(groupNames).map(k=>[k,new Set()]));const warnDays=safeInt(await get(e,"warn_days")||3,0,30,3),warnPct=safeInt(await get(e,"warn_pct")||90,0,99,90);await put(e,"last_sync_error","");const provider=await get(e,"provider")||"sim";if(provider==="faraz")await periodicPatterns(e);const enabled=(await get(e,"enabled"))==="1";const ready=provider==="sim"?await simGatewayReady(e):provider==="faraz"?!!(e.FARAZ_API_KEY&&await get(e,"faraz_line")):!!(e.SMS_API_KEY&&e.SMS_LINE_NUMBER);
 for(let page=1;page<=100;page++){
