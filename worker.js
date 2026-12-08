@@ -899,7 +899,7 @@ if(r.method==="POST"){if(r.headers.get("Origin")!==new URL(r.url).origin)return 
         simTemplateEnabled:(await get(e,"sim_template_enabled:paid_renewal"))!=="0",
         smsTemplateEnabled:true,
         ...(useSim?{simSend:async(oid,mobile,msg)=>simSend(e,await simId("renewal:"+oid),mobile,msg)}:
-          useSmsIr?{smsSend:async(oid,mobile,msg)=>{await send(e,mobile,msg);return "smsir-"+oid;}}:{})
+          useSmsIr?{smsSend:async(oid,mobile,msg)=>{await send(e,mobile,msg);}}:{})
       });
     }catch{message="عملیات تأیید نشد؛ قبل از تکرار، وضعیت فاکتور را بررسی کنید.";}
   }
