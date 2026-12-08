@@ -43,7 +43,7 @@ async function migrateSimTemplateText(e){
   const clean=knownOldDefault&&simTemplateDefaults[key]?simTemplateDefaults[key]:stripped;
   if(clean!==old)ops.push(e.DB.prepare("UPDATE sms_settings SET value=? WHERE key=?").bind(clean,row.key));
  }
- ops.push(e.DB.prepare("INSERT INTO sms_settings VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(marker,"v6"));
+ ops.push(e.DB.prepare("INSERT INTO sms_settings VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(marker,"v7"));
  await e.DB.batch(ops);
 }
 
