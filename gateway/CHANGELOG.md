@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.9
+- Add a persistent cPanel contact book stored in MySQL.
+- Add contact create, edit, delete, duplicate-mobile validation, groups, notes, search, and consent status.
+- Add UTF-8 CSV import/export (up to 500 contacts per import), with validation and safe spreadsheet export.
+- Allow selecting a consented, non-blocked contact to prefill the single-recipient SMS form.
+- Automatically create the contacts table on existing installations without deleting or resetting existing data.
+
 ## 1.0.8
 - Add cron-driven automatic GitHub update checks and installation (default enabled; configurable interval).
 - Verify manifest structure, SHA-256 for every file, and PHP syntax before replacement.
