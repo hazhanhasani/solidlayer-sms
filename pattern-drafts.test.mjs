@@ -132,7 +132,7 @@ test('SIM support sends the editable stored template and migrates legacy message
     assert.equal(sql.prepare("SELECT value FROM sms_settings WHERE key='template:welcome'").get().value,'سلام');
     assert.equal(sql.prepare("SELECT value FROM sms_settings WHERE key='template:activated'").get().value,PATTERN_DRAFTS.activated.text);
     assert.equal(sql.prepare("SELECT value FROM sms_settings WHERE key='template:paid_renewal'").get().value,PATTERN_DRAFTS.paid_renewal.text);
-    assert.equal(sql.prepare("SELECT value FROM sms_settings WHERE key='sim_template_revision'").get().value,'v6');
+    assert.equal(sql.prepare("SELECT value FROM sms_settings WHERE key='sim_template_revision'").get().value,'v7');
     const form=new URLSearchParams({action:'support_send',support_kind:'ticket_received',mobile:'09123456789',ticket_id:'TK-123',username:'',sim_request_id:crypto.randomUUID(),confirm:'1'});
     const response=await worker.fetch(new Request(base+'/?page=support',{method:'POST',headers,body:form}),env);
     assert.equal(response.status,303);
