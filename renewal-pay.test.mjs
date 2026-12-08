@@ -14,7 +14,7 @@ function fixture({patterns=[good], charge=PRICE, sandbox=false, linkOrigin='http
     all:async()=>({results:sql.prepare(s).all(...args)})
   });return {...bind(),bind};},batch:async xs=>Promise.all(xs.map(x=>x.run()))};
   let saved, sub={id:58,username:'alpha',phone:mobile,limit_expire:sec+86400,limit_usage:QUOTA,total_usage:47};
-  const puts=[], payments=[], sms=[],simSms=[];
+  const puts=[], payments=[], sms=[],simSms=[],smsIr=[];
   const cube=async(path,payload)=>{
     payments.push([path,payload]);
     if(path.includes('create')) {
@@ -34,8 +34,9 @@ function fixture({patterns=[good], charge=PRICE, sandbox=false, linkOrigin='http
   const form=(more={})=>new URLSearchParams({id:String(sub.id),username:sub.username,revision:revision(sub),request_id:crypto.randomUUID(),confirm_send:'1',...more});
   const run=f=>startRenewal({db,api,cube,send,f,formatPhone:x=>x,line:'50001234',patterns:async()=>patterns,now:start});
   const runSim=(f,simTemplate=TEMPLATE,simTemplateEnabled=true)=>startRenewal({db,api,cube,simSend:async(oid,mobile,message)=>{simSms.push({oid,mobile,message});return 'sim-receipt';},simTemplate,simTemplateEnabled,f,formatPhone:x=>x,now:start});
+  const runSms=(f,smsTemplate=TEMPLATE,smsTemplateEnabled=true)=>startRenewal({db,api,cube,smsSend:async(oid,mobile,message)=>{smsIr.push({oid,mobile,message});return 'smsir-receipt';},smsTemplate,smsTemplateEnabled,f,formatPhone:x=>x,now:start});
   const cb=(query='authority='+auth,now=start+60000)=>renewalCallback({db,api,cube,request:new Request('https://shop.bluepanel.sbs/cubepay/renewal?'+query),now});
-  return {run,runSim,cb,form,puts,payments,sms,simSms,db,cube,api,current:()=>sub,history:()=>renewalHistory(db,'58')};
+  return {run,runSim,runSms,cb,form,puts,payments,sms,simSms,smsIr,db,cube,api,current:()=>sub,history:()=>renewalHistory(db,'58')};
 }
 test('checks exactly one active approved link template before billing',async()=>{
   for(const p of [[],[{...good,status:'pending'}],[good,{...good,code:'other'}],[{...good,text:TEMPLATE.replace('%link%','%code%')}]]) {
@@ -93,8 +94,8 @@ test('quote stays fixed while CubePay supplies a higher final amount',async()=>{
 
 test('Faraz draft uses the existing support style and reserves one URL variable',()=>{
  const p=renewalPatternDraft();
- assert.match(p.text,/^BlueVPN \| بلو پنل\n/);
- assert.match(p.text,/%link%$/);
+ assert.match(p.text,/^🔵 بلو پنل \| لینک پرداخت تمدید/);
+ assert.match(p.text,/%link%/);
  assert.doesNotMatch(p.text,/bot\.blluepanel\.ir/i);
  assert.equal(p.website,'shop.bluepanel.sbs');
  assert.equal(p.category,3);
@@ -104,7 +105,7 @@ test('Faraz draft uses the existing support style and reserves one URL variable'
 
 test('SIM paid renewal renders the editable local template and rejects invalid templates before creating an invoice',async()=>{
  const s=fixture();
- const custom=TEMPLATE.replace('BlueVPN | بلو پنل','سیم‌کارت | بلو پنل');
+ const custom=TEMPLATE.replace('🔵 بلو پنل','🔵 سیم‌کارت');
  assert.equal(validateRenewalSmsTemplate(custom),custom);
  await s.runSim(s.form(),custom);
  assert.equal(s.payments.length,1);
@@ -122,4 +123,18 @@ test('SIM paid renewal renders the editable local template and rejects invalid t
  assert.equal(disabled.payments.length,0);
  assert.equal(disabled.simSms.length,0);
  assert.throws(()=>renderRenewalSmsTemplate(custom,'https://evil.example/pay'),/نشانی پرداخت معتبر نیست/);
+});
+
+test('SMS.ir paid renewal renders the shared payment template and validates it before billing',async()=>{
+ const s=fixture();
+ await s.runSms(s.form());
+ assert.equal(s.payments.length,1);
+ assert.equal(s.smsIr.length,1);
+ assert.match(s.smsIr[0].message,/^🔵 بلو پنل \\| لینک پرداخت تمدید/);
+ assert.match(s.smsIr[0].message,/https:\\/\\/cubevps\\.ir\\/smspay\\/pay\\.php\\?authority=/);
+ const invalid=fixture();
+ const result=await invalid.runSms(invalid.form(),'متن بدون متغیر لینک');
+ assert.match(result,/قالب لینک پرداخت معتبر نیست/);
+ assert.equal(invalid.payments.length,0);
+ assert.equal(invalid.smsIr.length,0);
 });
