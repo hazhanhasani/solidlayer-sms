@@ -92,8 +92,8 @@ export async function startRenewal({db, api, patterns, line, cube, send, simSend
   if (!eligible(sub,id) || revision(sub)!==f.get('revision')) return 'این اشتراک واجد شرایط طرح ۱۰۰۰ گیگابایت نیست یا مشخصات آن تغییر کرده است.';
   const mobile = formatPhone(sub.phone);
   if (!MOBILE.test(mobile??'')) return 'شمارهٔ ثبت‌شده برای اشتراک معتبر نیست.';
-  const pattern = sendViaSim ? null : activeRenewalPattern(await patterns());
-  if (!sendViaSim && !pattern) return 'پترن فعال و یکتای لینک تمدید در فراز پیدا نشد؛ فاکتور یا پیامک ساخته نشد.';
+  const pattern = (sendViaSim || sendViaSms) ? null : activeRenewalPattern(await patterns());
+  if (!sendViaSim && !sendViaSms && !pattern) return 'پترن فعال و یکتای لینک تمدید در فراز پیدا نشد؛ فاکتور یا پیامک ساخته نشد.';
   await renewalSchema(db);
   const oid = 'renew-'+crypto.randomUUID().replace(/-/g,'');
   const slot = await run(db,"INSERT OR IGNORE INTO sms_paid_renewals (id,request_id,subscription_id,username,state,created,updated) VALUES (?,?,?,?,'creating',?,?)",oid,token,id,username,now,now);
