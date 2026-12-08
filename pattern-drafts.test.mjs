@@ -143,3 +143,34 @@ test('SIM support sends the editable stored template and migrates legacy message
     assert.deepEqual({...row},{state:'accepted',provider:'sim'});
   }finally{globalThis.fetch=before;}
 });
+
+
+test('SMS.ir manual support sends the same polished template and interpolates its ticket ID',async()=>{
+  const sql=new DatabaseSync(':memory:');
+  sql.exec("CREATE TABLE sms_settings (key TEXT PRIMARY KEY,value TEXT); CREATE TABLE sms_events (id TEXT PRIMARY KEY,kind TEXT,state TEXT,created INTEGER); CREATE TABLE sms_event_debug (event_id TEXT PRIMARY KEY,provider TEXT,detail TEXT,receipt TEXT);");
+  const db={
+    prepare(q){const mk=(...a)=>({all:async()=>({results:sql.prepare(q).all(...a)}),first:async()=>sql.prepare(q).get(...a),run:async()=>({meta:sql.prepare(q).run(...a)})});return {...mk(),bind:mk};},
+    batch:async xs=>Promise.all(xs.map(x=>x.run()))
+  };
+  sql.prepare("INSERT INTO sms_settings VALUES ('provider','smsir')").run();
+  const env={ADMIN_PASSWORD:'synthetic',ADMIN_TOTP_SECRET:'A'.repeat(32),SMS_API_KEY:'synthetic',SMS_LINE_NUMBER:'5000',DB:db};
+  const exp=Date.now()+60000,sig=createHmac('sha256',env.ADMIN_PASSWORD+'|'+env.ADMIN_TOTP_SECRET).update('sms-admin:'+exp).digest('hex');
+  const base='https://example.test',headers={authorization:'Basic '+btoa('admin:'+env.ADMIN_PASSWORD),cookie:'__Host-sms2fa='+exp+'.'+sig,origin:base};
+  const before=globalThis.fetch,sent=[];
+  globalThis.fetch=async(url,opts)=>{
+    assert.equal(String(url),'https://api.sms.ir/v1/send/bulk');
+    const body=JSON.parse(opts.body);sent.push(body);
+    return Response.json({status:1,data:{messageIds:[123]}});
+  };
+  try{
+    const form=new URLSearchParams({action:'support_send',support_kind:'ticket_received',mobile:'09123456789',ticket_id:'TK-45678',sim_request_id:crypto.randomUUID(),confirm:'1'});
+    const response=await worker.fetch(new Request(base+'/?page=support',{method:'POST',headers,body:form}),env);
+    assert.equal(response.status,303);
+    assert.equal(sent.length,1);
+    assert.match(sent[0].messageText,/^🔵 بلو پنل \\| ثبت درخواست پشتیبانی/);
+    assert.match(sent[0].messageText,/TK-45678/);
+    assert.doesNotMatch(sent[0].messageText,/%ticket_id%/);
+    const row=sql.prepare('SELECT s.state,d.provider FROM sms_events s JOIN sms_event_debug d ON d.event_id=s.id').get();
+    assert.deepEqual({...row},{state:'accepted',provider:'smsir'});
+  }finally{globalThis.fetch=before;}
+});
