@@ -176,3 +176,77 @@ test('SMS.ir manual support sends the same polished template and interpolates it
     assert.deepEqual({...row},{state:'accepted',provider:'smsir'});
   }finally{globalThis.fetch=before;}
 });
+
+
+test('expired unlimited users receive one 350k renewal link and duplicate expiry scans do not bill or send twice',async()=>{
+  const sql=new DatabaseSync(':memory:');
+  sql.exec("CREATE TABLE sms_settings (key TEXT PRIMARY KEY,value TEXT);");
+  const db={
+    prepare(q){const mk=(...a)=>({all:async()=>({results:sql.prepare(q).all(...a)}),first:async()=>sql.prepare(q).get(...a),run:async()=>({meta:sql.prepare(q).run(...a)})});return {...mk(),bind:mk};},
+    batch:async xs=>Promise.all(xs.map(x=>x.run()))
+  };
+  const sub={id:58,username:'alpha',phone:'09120000000',limit_expire:Math.floor(Date.now()/1000)+86400,limit_usage:1000*1073741824,total_usage:47};
+  for(const [k,v] of Object.entries({provider:'sim','template:paid_renewal':PATTERN_DRAFTS.paid_renewal.text}))sql.prepare('INSERT INTO sms_settings VALUES (?,?)').run(k,v);
+  const env={DB:db,SOLIDLAYER_API_KEY:'fixture',CUBEPAY_API_TOKEN:'live-fixture',SIM_GATEWAY_URL:'https://sim.example.test/api.php',SIM_GATEWAY_KEY:'a'.repeat(64)};
+  const authority='f'.repeat(50),before=globalThis.fetch,calls={payments:0,sms:[]};
+  globalThis.fetch=async(url,opts={})=>{
+    const u=new URL(url);
+    if(u.origin==='https://sim.example.test'){
+      if(u.searchParams.get('action')==='health')return Response.json({ok:true,enabled:true,online_devices:1});
+      if(u.searchParams.get('action')==='send'){const body=JSON.parse(opts.body);calls.sms.push(body);return Response.json({ok:true,id:body.id,status:'queued'},{status:202});}
+    }
+    if(u.origin==='https://app.solidlayerco.com')return Response.json({items:[sub]});
+    if(u.origin==='https://cubevps.ir'){
+      calls.payments++;
+      return Response.json({success:true,authority,payment_link:'https://cubevps.ir/smspay/pay.php?authority='+authority,pay_amount:3500000,pay_amount_toman:350000,is_test:false});
+    }
+    throw Error('Unexpected request '+u.href);
+  };
+  try{
+    const first=await startAutomaticRenewal(env,sub,'sim');
+    assert.equal(first.state,'accepted');
+    assert.match(first.detail,/درگاه سیم‌کارت/);
+    assert.equal(calls.payments,1);
+    assert.equal(calls.sms.length,1);
+    assert.match(calls.sms[0].message,/۳۵۰٬۰۰۰ تومان/);
+    assert.match(calls.sms[0].message,/https:\/\/cubevps\.ir\/smspay\/pay\.php\?authority=/);
+    const second=await startAutomaticRenewal(env,sub,'sim');
+    assert.equal(second.state,'accepted');
+    assert.equal(calls.payments,1);
+    assert.equal(calls.sms.length,1);
+    const row=sql.prepare('SELECT state,sms_state,charge_rial FROM sms_paid_renewals WHERE subscription_id=?').get(String(sub.id));
+    assert.deepEqual({...row},{state:'pending',sms_state:'accepted',charge_rial:3500000});
+  }finally{globalThis.fetch=before;}
+});
+
+test('queued SIM test jobs use the gateway test flag and are never sent twice',async()=>{
+  const sql=new DatabaseSync(':memory:');
+  sql.exec("CREATE TABLE sms_settings (key TEXT PRIMARY KEY,value TEXT);");
+  const db={
+    prepare(q){const mk=(...a)=>({all:async()=>({results:sql.prepare(q).all(...a)}),first:async()=>sql.prepare(q).get(...a),run:async()=>({meta:sql.prepare(q).run(...a)})});return {...mk(),bind:mk};},
+    batch:async xs=>Promise.all(xs.map(x=>x.run()))
+  };
+  const env={DB:db,SIM_GATEWAY_URL:'https://sim.example.test/api.php',SIM_GATEWAY_KEY:'a'.repeat(64)};
+  const id='b'.repeat(64),mobile='09351382709',message='🔵 بلو پنل | پیام آزمایشی\nاین پیام برای بررسی اتصال سامانه پیامک ارسال شده است.';
+  const before=globalThis.fetch,sent=[];
+  globalThis.fetch=async(url,opts={})=>{
+    const u=new URL(url),action=u.searchParams.get('action');
+    if(action==='health')return Response.json({ok:true,enabled:true,online_devices:1});
+    if(action==='send'){const body=JSON.parse(opts.body);sent.push(body);return Response.json({ok:true,id:body.id,status:'queued'},{status:202});}
+    throw Error('Unexpected SIM action '+action);
+  };
+  try{
+    await processQueuedSimTests(env);
+    const now=Date.now();
+    sql.prepare("INSERT INTO sms_test_jobs(id,mobile,message,state,detail,created,updated) VALUES (?,?,?,'pending','',?,?)").run(id,mobile,message,now,now);
+    await processQueuedSimTests(env);
+    await processQueuedSimTests(env);
+    assert.equal(sent.length,1);
+    assert.equal(sent[0].id,id);
+    assert.equal(sent[0].mobile,mobile);
+    assert.equal(sent[0].message,message);
+    assert.equal(sent[0].test,true);
+    const row=sql.prepare('SELECT state FROM sms_test_jobs WHERE id=?').get(id);
+    assert.equal(row.state,'accepted');
+  }finally{globalThis.fetch=before;}
+});
