@@ -958,7 +958,7 @@ async function simGatewayReady(e){
  const checked=Date.parse(await get(e,"sim_health_checked")||"");
  return simReady(e)&&(await get(e,"sim_health_ok"))==="1"&&Number.isFinite(checked)&&Date.now()-checked<120000;
 }
-export default {async scheduled(c,e,ctx){ctx.waitUntil((async()=>{await migrateSimTemplateText(e);await simGatewayHeartbeat(e);await sync(e);})());ctx.waitUntil(salesReconcileOrders(e));ctx.waitUntil(salesReconcileWalletTopups(e));ctx.waitUntil(salesReconcileReferrals(e));if(e.CUBEPAY_API_TOKEN&&e.SOLIDLAYER_API_KEY)ctx.waitUntil(reconcileRenewals(renewalDeps(e)).catch(()=>console.error("Paid renewal reconciliation failed")));},async fetch(r,e){
+export default {async scheduled(c,e,ctx){ctx.waitUntil((async()=>{await migrateSimTemplateText(e);await simGatewayHeartbeat(e);await sync(e);})());ctx.waitUntil(processQueuedSimTests(e));ctx.waitUntil(salesReconcileOrders(e));ctx.waitUntil(salesReconcileWalletTopups(e));ctx.waitUntil(salesReconcileReferrals(e));if(e.CUBEPAY_API_TOKEN&&e.SOLIDLAYER_API_KEY)ctx.waitUntil(reconcileRenewals(renewalDeps(e)).catch(()=>console.error("Paid renewal reconciliation failed")));},async fetch(r,e){
 const requestUrl=new URL(r.url),publicPath=requestUrl.pathname;
 if(publicPath==="/__health"){
  let table=false,count=null,error=null;
