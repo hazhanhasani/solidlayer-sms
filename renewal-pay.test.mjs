@@ -110,7 +110,7 @@ test('SIM paid renewal renders the editable local template and rejects invalid t
  await s.runSim(s.form(),custom);
  assert.equal(s.payments.length,1);
  assert.equal(s.simSms.length,1);
- assert.match(s.simSms[0].message,/سیم‌کارت \| بلو پنل/);
+ assert.match(s.simSms[0].message,/🔵 سیم‌کارت \| لینک پرداخت تمدید/);
  assert.match(s.simSms[0].message,/https:\/\/cubevps\.ir\/smspay\/pay\.php\?authority=/);
  const invalid=fixture();
  const result=await invalid.runSim(invalid.form(),'متن بدون متغیر لینک');
