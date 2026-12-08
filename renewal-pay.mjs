@@ -131,7 +131,7 @@ export async function startRenewal({db, api, patterns, line, cube, send, simSend
     return sendViaSim ? 'پیامک لینک پرداخت در صف درگاه سیم‌کارت ثبت شد؛ تحویل تأیید نشده است.' : sendViaSms ? 'درخواست پیامک لینک پرداخت توسط SMS.ir پذیرفته شد؛ تحویل هنوز تأیید نشده است.' : 'فراز پیامک لینک پرداخت را پذیرفت. تحویل به گوشی هنوز تأیید نشده است.';
   } catch {
     await run(db,"UPDATE sms_paid_renewals SET sms_state='review' WHERE id=?",oid);
-    return sendViaSim ? 'نتیجهٔ ارسال درگاه سیم‌کارت تأیید نشد. پیامک یا فاکتور دوباره ساخته نشد.' : 'نتیجهٔ ارسال فراز تأیید نشد. پیامک یا فاکتور دوباره ساخته نشد.';
+    return sendViaSim ? 'نتیجهٔ ارسال درگاه سیم‌کارت تأیید نشد. پیامک یا فاکتور دوباره ساخته نشد.' : sendViaSms ? 'نتیجهٔ ارسال SMS.ir تأیید نشد. پیامک یا فاکتور دوباره ساخته نشد.' : 'نتیجهٔ ارسال فراز تأیید نشد. پیامک یا فاکتور دوباره ساخته نشد.';
   }
 }
 async function fulfill({db,api,row,now}) {
