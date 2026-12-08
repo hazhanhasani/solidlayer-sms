@@ -21,8 +21,8 @@ const templates=Object.fromEntries(SIM_SUBSCRIPTION_KEYS.map(k=>[k,messageDrafts
 const simTemplateKeys=[...SIM_TEMPLATE_KEYS,"paid_renewal"];
 const simTemplateDefaults=Object.fromEntries(simTemplateKeys.map(k=>[k,messageDrafts[k].text]));
 const legacySimTemplateDefaults=Object.fromEntries([
-  ...Object.entries(LEGACY_PATTERN_DRAFTS).map(([k,d])=>[k,d.text]),
-  ["paid_renewal",LEGACY_RENEW_SMS_TEMPLATE]
+  ...Object.entries(LEGACY_PATTERN_DRAFTS).filter(([k])=>k!=="paid_renewal").map(([k,d])=>[k,[d.text]]),
+  ["paid_renewal",[LEGACY_RENEW_SMS_TEMPLATE,LEGACY_PATTERN_DRAFTS.paid_renewal.text]]
 ]);
 
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -38,8 +38,8 @@ async function migrateSimTemplateText(e){
  for(const row of rows){
   const key=String(row.key).slice("template:".length),old=String(row.value??"");
   const stripped=old.replace(pattern,"").replace(/https?:\/\/[ \t]*\n/g,"\n").replace(/[ \t]+\n/g,"\n").replace(/\n{3,}/g,"\n\n").trim();
-  const oldDefault=legacySimTemplateDefaults[key];
-  const knownOldDefault=oldDefault&&([old.trim(),stripped].includes(String(oldDefault).trim()));
+  const oldDefaults=legacySimTemplateDefaults[key]||[];
+  const knownOldDefault=oldDefaults.some(oldDefault=>[old.trim(),stripped].includes(String(oldDefault).trim()));
   const clean=knownOldDefault&&simTemplateDefaults[key]?simTemplateDefaults[key]:stripped;
   if(clean!==old)ops.push(e.DB.prepare("UPDATE sms_settings SET value=? WHERE key=?").bind(clean,row.key));
  }
@@ -299,8 +299,8 @@ async function manualSupportSend(e,f){
  const line=await get(e,"faraz_line");if(!line)throw Error("خط اشتراکی انتخاب نشده");
  const d=messageDrafts[k],{patterns:all}=await rawPatterns(e);
  const legacyText=legacyMessageDrafts[k]?.text;
- const p=all.find(p=>p.status==="active"&&p.code&&legacyText&&normalizeText(p.text)===normalizeText(legacyText))||
-   all.find(p=>p.status==="active"&&p.code&&normalizeText(p.text)===normalizeText(d.text));
+ const p=all.find(p=>p.status==="active"&&p.code&&normalizeText(p.text)===normalizeText(d.text))||
+   all.find(p=>p.status==="active"&&p.code&&legacyText&&normalizeText(p.text)===normalizeText(legacyText));
  if(!p)throw Error("پترن پشتیبانی هنوز تأیید نشده است");
  const attributes={};
  for(const v of draftVars(d.text)){const x=String(f.get(v)||"").trim();if(!/^[a-zA-Z0-9_-]{1,40}$/.test(x))throw Error("شناسه درخواست یا نام کاربری معتبر وارد کنید");attributes[v]=x;}
